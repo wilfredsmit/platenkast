@@ -152,13 +152,19 @@ textarea{min-height:7rem;display:block}
 @media (max-width:480px){.sort{flex:1 1 100%}.sort select{flex:1}}
 
 /* hoezen */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(168px,44%),1fr));gap:32px 20px}
-.card{color:inherit;text-decoration:none;min-width:0}
+.maat button{width:48px;padding:0;display:flex;align-items:center;justify-content:center}
+.maat svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round}
+.maat button[aria-disabled=true]{opacity:.35;cursor:default}
+/* --hoes komt van de knoppen voor groter en kleiner (hoesformaat in app.js) */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(var(--hoes,min(168px,44%)),1fr));gap:20px}
+.card{color:inherit;text-decoration:none;min-width:0;container-type:inline-size}
 .card .cover{box-shadow:0 0 0 1px var(--ring)}
 .card .line{display:flex;justify-content:space-between;gap:8px;margin-top:10px}
 .card b{line-height:1.25;min-width:0;overflow-wrap:anywhere}
 .card .med{flex:none;font-size:.94rem;font-weight:600;color:var(--blue)}
-.card .sub{color:var(--muted);font-size:1rem}
+.card .sub{color:var(--muted);font-size:1rem;margin-bottom:12px}
+/* Bij heel kleine hoezen is er geen plaats voor tekst; de titel staat dan in de tooltip. */
+@container (max-width:119px){.card .line,.card .sub{display:none}.card .nocover{font-size:.75rem}}
 
 /* ruggen op de plank */
 .shelf{display:flex;align-items:flex-end;gap:3px;overflow-x:auto;min-height:304px;padding-top:28px;border-bottom:12px solid var(--plank);scrollbar-width:none}

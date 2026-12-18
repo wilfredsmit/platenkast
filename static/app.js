@@ -162,7 +162,7 @@ function sleeve(r) {
 }
 const facts = (r) => [r.year, r.label, r.catno, r.country].filter(Boolean).join(', ');
 const card = (r) =>
-  h('a', { class: 'card', href: '#/release/' + r.id },
+  h('a', { class: 'card', href: '#/release/' + r.id, title: r.artist + ', ' + r.title },
     coverEl(r),
     h('div', { class: 'line' }, h('b', null, r.title), h('span', { class: 'med' }, SHORT[r.medium] || r.medium)),
     h('div', { class: 'sub' }, r.artist));
@@ -241,6 +241,36 @@ async function viewHome() {
 const SORT = [['', 'Artiest'], ['titel', 'Titel'], ['nieuw', 'Laatst toegevoegd'], ['jaar', 'Jaar, oudste eerst'], ['jaar-af', 'Jaar, nieuwste eerst']];
 const uitgaven = (n) => n + (n === 1 ? ' uitgave' : ' uitgaven');
 
+/* Knoppen om de hoezen groter en kleiner te maken. Elke stap is precies één hoes per rij minder of meer.
+   Bewaard wordt de breedte van een hoes, zodat de rij zich blijft aanpassen aan het scherm. */
+function hoesformaat(grid, zichtbaar) {
+  const GAP = 20, MIN = 72, MAX = 600; // GAP is gelijk aan de tussenruimte van .grid
+  const zet = (px) => grid.style.setProperty('--hoes', `min(${px}px,100%)`);
+  const breedte = (n) => Math.floor((grid.clientWidth + GAP) / n - GAP);
+  const perRij = () => getComputedStyle(grid).gridTemplateColumns.split(' ').length;
+  const kan = (n) => n >= 1 && breedte(n) >= MIN && breedte(n) <= MAX;
+  const knop = (naam, stap, pad) => h('button', { type: 'button', 'aria-label': naam, title: naam, 'data-stap': stap, onclick: () => {
+    const n = perRij() + stap;
+    if (!kan(n)) return;
+    zet(breedte(n));
+    store.set('hoesbreedte', breedte(n));
+    el.bij();
+  } }, svg('', '0 0 24 24', `<path d="${pad}"/>`));
+  const el = h('div', { class: 'switch maat', role: 'group', 'aria-label': 'Grootte van de hoezen' },
+    knop('Hoezen kleiner', 1, 'M5 12h14'), knop('Hoezen groter', -1, 'M12 5v14M5 12h14'));
+  el.bij = () => {
+    el.hidden = !zichtbaar();
+    if (el.hidden || !grid.clientWidth) return;
+    const n = perRij();
+    el.querySelectorAll('button').forEach((b) => b.setAttribute('aria-disabled', String(!kan(n + Number(b.dataset.stap)))));
+  };
+  const px = Number(store.get('hoesbreedte'));
+  if (px >= MIN && px <= MAX) zet(px);
+  el.hidden = !zichtbaar();
+  new ResizeObserver(el.bij).observe(grid);
+  return el;
+}
+
 /* all: de collectiepagina met hoezen of ruggen. Anders: de plank op de startpagina, waar `pick` een plaat uitlicht. */
 function listView(all, pick, current) {
   const PAGE = 48;
@@ -281,7 +311,10 @@ function listView(all, pick, current) {
         views.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget)));
         body.replaceChildren();
         draw(st.items);
+        formaat.bij();
       } }, l)));
+
+  const formaat = all && hoesformaat(body, () => !ruggen);
 
   const sorteer = all && h('label', { class: 'sort' }, 'Sorteer op',
     h('select', { onchange: (ev) => { st.sort = ev.currentTarget.value; load(true); bewaar(); } },
@@ -340,7 +373,7 @@ function listView(all, pick, current) {
     all ? h('div', { class: 'title' }, h('h1', null, 'Collectie')) : null,
     h('div', { class: 'tools' },
       h('label', { class: 'searchbox' }, svg('', '0 0 24 24', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'), input),
-      chips, sorteer, views),
+      chips, sorteer, views, formaat),
     info, body, h('div', null, more));
   wrap.mark = mark;
   const chipsKlaar = drawChips();
