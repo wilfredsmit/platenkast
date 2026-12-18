@@ -188,15 +188,22 @@ async fn api_img(State(s): State<AppState>, Query(p): Query<ImgQ>) -> Res<Respon
     Ok(([(CONTENT_TYPE, ct), (CACHE_CONTROL, "public, max-age=86400".to_string())], bytes).into_response())
 }
 
-/// De pagina met het versienummer uit Cargo.toml in de voettekst.
-async fn index() -> Html<String> {
-    Html(include_str!("../static/index.html").replace("{{VERSIE}}", env!("CARGO_PKG_VERSION")))
+/// De pagina met het versienummer uit Cargo.toml: in de voettekst en in de adressen van style.css en app.js.
+/// Door dat laatste haalt een browser of proxy met een cache na een update altijd de nieuwe bestanden op.
+fn index_html() -> String {
+    include_str!("../static/index.html").replace("{{VERSIE}}", env!("CARGO_PKG_VERSION"))
+}
+
+const NO_CACHE: (axum::http::HeaderName, &str) = (CACHE_CONTROL, "no-cache");
+
+async fn index() -> impl IntoResponse {
+    ([NO_CACHE], Html(index_html()))
 }
 async fn css() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../static/style.css"))
+    ([(CONTENT_TYPE, "text/css; charset=utf-8"), NO_CACHE], include_str!("../static/style.css"))
 }
 async fn js() -> impl IntoResponse {
-    ([(CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../static/app.js"))
+    ([(CONTENT_TYPE, "text/javascript; charset=utf-8"), NO_CACHE], include_str!("../static/app.js"))
 }
 async fn zxing() -> impl IntoResponse {
     (
@@ -268,10 +275,12 @@ async fn main() {
 
 #[cfg(test)]
 mod tests {
-    #[tokio::test]
-    async fn versie_staat_op_de_pagina() {
-        let html = super::index().await.0;
+    #[test]
+    fn versie_staat_op_de_pagina() {
+        let html = super::index_html();
         assert!(html.contains(concat!("Platenkast versie ", env!("CARGO_PKG_VERSION"))));
+        assert!(html.contains(concat!("/style.css?v=", env!("CARGO_PKG_VERSION"), "\"")));
+        assert!(html.contains(concat!("/app.js?v=", env!("CARGO_PKG_VERSION"), "\"")));
         assert!(!html.contains("{{"));
     }
 }
