@@ -1,0 +1,26 @@
+[package]
+name = "platenkast"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.85"
+resolver = "3"
+
+[dependencies]
+axum = "0.8"
+tokio = { version = "1", features = ["full"] }
+tower-http = { version = "0.6", features = ["fs", "trace"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+zip = { version = "7.3.0", default-features = false, features = ["deflate"] }
+tempfile = "3.27.0"
+tokio-util = { version = "0.7.20", features = ["io"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true

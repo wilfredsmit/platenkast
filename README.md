@@ -1,2 +1,61 @@
-# platenkast
-Mijn persoonlijke virtuele platenkast
+# Platenkast
+
+Metadata van je CD's, LP's en MP3-uitgaven, opgehaald van Discogs. Eén Rust-binary (axum + SQLite)
+met een ingebouwde, responsieve webfrontend. Geen muziekbestanden, alleen metadata en hoezen.
+
+## Installeren op Proxmox
+
+1. Maak een Discogs-token: discogs.com → Settings → Developers → *Generate new token*.
+2. Op de Proxmox-host, in de map met `platenkast.tar.gz` en dit project uitgepakt:
+
+       DISCOGS_TOKEN=jouw_token ./deploy/create-lxc.sh ./platenkast.tar.gz
+
+   Dit maakt een Debian 13-LXC, bouwt de app daarin en start hem als systemd-service op poort 8080.
+   Variabelen zoals `CTID`, `STORAGE`, `BRIDGE`, `MEMORY` zijn overschrijfbaar (zie bovenin het script).
+3. Bestaande Debian 13-container? Pak het project uit en draai `./deploy/install.sh` als root.
+   Opnieuw draaien = updaten.
+
+Het token staat in `/etc/platenkast.env`; na wijzigen: `systemctl restart platenkast`.
+Data (database + hoezen) staat in `/var/lib/platenkast`. Back-up = die map kopiëren,
+of een export maken (zie hieronder).
+
+## Camera en HTTPS
+
+Browsers geven alleen toegang tot de camera via HTTPS (of localhost). Over gewoon `http://` op je telefoon
+werkt "Foto van barcode" wel (die opent de camera-app van het toestel), maar "Scan met camera" niet.
+Zet voor live scannen een reverse proxy met TLS voor de app (bijv. Nginx Proxy Manager of Caddy).
+
+## Export en import
+
+Via *Collectie → Export / import*. De export is één zip met `collectie.json` (alle velden, notities en
+tracklists) en de map `hoezen/`. Je kiest zelf welke media meegaan.
+
+Bij importeren zie je eerst wat er in het bestand staat; pas na bevestigen wordt er opgeslagen. Albums die
+je al hebt (zelfde Discogs-nummer) worden overgeslagen, tenzij je *Bestaande albums overschrijven* aanvinkt.
+Gaat er iets mis, dan blijft de collectie ongewijzigd. Importeren werkt zonder Discogs-token.
+
+Maximaal 4 GB per bestand. Draai je achter nginx, zet dan `client_max_body_size` hoog genoeg. Tijdelijke
+bestanden staan in `DATA_DIR/tmp`; houd daar ruimte vrij ter grootte van de export.
+
+## Configuratie (omgevingsvariabelen)
+
+| Variabele | Standaard | Betekenis |
+|---|---|---|
+| `DISCOGS_TOKEN` | – | verplicht voor zoeken/toevoegen |
+| `BIND` | `0.0.0.0:8080` | luisteradres |
+| `DATA_DIR` | `./data` | database en hoezen |
+| `DISCOGS_API_URL` | `https://api.discogs.com` | alleen voor tests |
+
+## Ontwikkelen
+
+    cargo run          # DISCOGS_TOKEN=... DATA_DIR=./data
+    cargo test
+
+Gebouwd en getest met Rust 1.85 (de versie in Debian 13); `Cargo.lock` hoort bij het project.
+Er is geen authenticatie: draai de app alleen op je eigen netwerk of zet er een proxy met login voor.
+
+## API
+
+`GET /api/random` · `GET /api/releases?q=&medium=&limit=&offset=` · `GET|PATCH|DELETE /api/releases/{id}` ·
+`POST /api/releases {discogs_id, medium, barcode?, notes?}` · `GET /api/discogs/search?barcode=|catno=|q=` ·
+`GET /api/export?media=CD,LP` · `POST /api/import` (zip als body) · `POST /api/import/{id} {overschrijven}` · `DELETE /api/import/{id}`

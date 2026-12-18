@@ -1,0 +1,21 @@
+[Unit]
+Description=Platenkast (muziekcollectie)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=platenkast
+Group=platenkast
+EnvironmentFile=/etc/platenkast.env
+Environment=DATA_DIR=/var/lib/platenkast
+ExecStart=/usr/local/bin/platenkast
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/platenkast
+
+[Install]
+WantedBy=multi-user.target
