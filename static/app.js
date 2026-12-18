@@ -112,7 +112,26 @@ function setBand(c) {
   const s = document.documentElement.style;
   if (c) { s.setProperty('--band', c.bg); s.setProperty('--band-fg', c.fg); }
   else { s.removeProperty('--band'); s.removeProperty('--band-fg'); }
-  document.querySelector('meta[name=theme-color]').content = c ? c.bg : '#ffffff';
+  themeColor();
+}
+/* De balk van de browser krijgt dezelfde kleur als de bovenkant van de pagina. */
+function themeColor() {
+  const s = getComputedStyle(document.documentElement);
+  document.querySelector('meta[name=theme-color]').content = (s.getPropertyValue('--band') || s.getPropertyValue('--bg')).trim();
+}
+
+/* ---------- licht en donker ---------- */
+{
+  const knoppen = document.querySelectorAll('#thema button');
+  let keuze = thema.keuze();
+  const toon = () => {
+    thema.toepassen(keuze);
+    knoppen.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === keuze)));
+    themeColor();
+  };
+  knoppen.forEach((b) => b.addEventListener('click', () => { keuze = b.dataset.v; store.set('thema', keuze); toon(); }));
+  thema.systeem.addEventListener('change', toon); // telt alleen bij Automatisch
+  toon();
 }
 
 const coverUrl = (r) => '/covers/' + encodeURIComponent(r.cover);

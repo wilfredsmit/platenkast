@@ -5,6 +5,20 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>Platenkast</title>
+<script>
+// Thema kiezen voordat er iets getekend wordt, anders flitst de pagina eerst wit. app.js regelt de knoppen.
+(() => {
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  window.thema = {
+    keuze() { try { return localStorage.getItem('thema') || 'auto'; } catch { return 'auto'; } },
+    toepassen(k = this.keuze()) {
+      document.documentElement.dataset.theme = k === 'dark' || (k !== 'light' && dark.matches) ? 'dark' : 'light';
+    },
+    systeem: dark,
+  };
+  thema.toepassen();
+})();
+</script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -19,6 +33,11 @@
 <main id="app"></main>
 <footer class="foot">
   <span>Platenkast versie {{VERSIE}}</span>
+  <div class="switch" id="thema" role="group" aria-label="Thema">
+    <button type="button" data-v="auto">Automatisch</button>
+    <button type="button" data-v="light">Licht</button>
+    <button type="button" data-v="dark">Donker</button>
+  </div>
   <a href="#/export">Export en import</a>
 </footer>
 <div id="toast" role="status" aria-live="polite"></div>

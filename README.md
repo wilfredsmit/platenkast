@@ -52,6 +52,7 @@ bestanden staan in `DATA_DIR/tmp`; houd daar ruimte vrij ter grootte van de expo
     cargo test
 
 Gebouwd en getest met Rust 1.85 (de versie in Debian 13); `Cargo.lock` hoort bij het project.
+Onderaan elke pagina kies je tussen *Automatisch* (volgt je apparaat), *Licht* en *Donker*; de keuze geldt per browser.
 Het versienummer onderaan elke pagina komt bij het bouwen uit `version` in `Cargo.toml`.
 Het lettertype Familjen Grotesk is ingebouwd (SIL Open Font License, zie `static/fonts/OFL.txt`).
 Er is geen authenticatie: draai de app alleen op je eigen netwerk of zet er een proxy met login voor.
