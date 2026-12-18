@@ -630,6 +630,19 @@ function viewAdd() {
   if (matchMedia('(pointer: fine)').matches) input.focus();
 }
 
+/* ---------- menu ---------- */
+{
+  const knop = document.querySelector('.menu');
+  const nav = document.getElementById('nav');
+  const zet = (open) => knop.setAttribute('aria-expanded', String(open));
+  const isOpen = () => knop.getAttribute('aria-expanded') === 'true';
+  knop.addEventListener('click', () => zet(!isOpen()));
+  nav.addEventListener('click', (e) => { if (e.target.closest('a')) zet(false); });
+  document.addEventListener('pointerdown', (e) => { if (!knop.contains(e.target) && !nav.contains(e.target)) zet(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isOpen()) { zet(false); knop.focus(); } });
+  nav.addEventListener('focusout', (e) => { if (e.relatedTarget && e.relatedTarget !== knop && !nav.contains(e.relatedTarget)) zet(false); });
+}
+
 /* ---------- router ---------- */
 function route() {
   const path = location.hash.replace(/^#\/?/, '');
