@@ -37,22 +37,19 @@ function update_script() {
   fi
 
   if check_for_gh_release "platenkast" "wilfredsmit/platenkast"; then
-    msg_info "Stopping Service"
-    systemctl stop platenkast
-    msg_ok "Stopped Service"
-
     # Configuratie (/etc/platenkast.env) en data (/var/lib/platenkast) staan buiten /opt/platenkast
     CLEAN_INSTALL=1 fetch_and_deploy_gh_release "platenkast" "wilfredsmit/platenkast" "tarball"
 
-    msg_info "Building ${APP}"
+    # De oude versie blijft draaien tot de nieuwe klaar is; mislukt de bouw, dan verandert er niets.
+    msg_info "Building ${APP} (this takes a few minutes)"
     cd /opt/platenkast
     $STD cargo build --release --locked
-    install -m 0755 target/release/platenkast /usr/local/bin/platenkast
     msg_ok "Built ${APP}"
 
-    msg_info "Starting Service"
-    systemctl start platenkast
-    msg_ok "Started Service"
+    msg_info "Restarting Service"
+    install -m 0755 target/release/platenkast /usr/local/bin/platenkast
+    systemctl restart platenkast
+    msg_ok "Restarted Service"
     msg_ok "Updated successfully!"
   fi
   exit
