@@ -42,105 +42,264 @@ function toast(msg, isErr) {
 }
 const fail = (e) => toast(e.message || String(e), true);
 
-const coverEl = (r, cls) =>
-  r.cover
-    ? h('img', { src: '/covers/' + encodeURIComponent(r.cover), alt: 'Hoes van ' + r.title, loading: 'lazy', class: cls })
-    : h('div', { class: 'nocover ' + (cls || ''), role: 'img', 'aria-label': 'Geen hoes' });
-const badge = (m) => h('span', { class: 'badge m-' + m }, MEDIA_LABEL[m] || m);
+const SHORT = { CD: 'CD', LP: 'LP', Digital: 'MP3', Overig: 'Overig' };
+const svg = (cls, box, inner) => {
+  const t = document.createElement('template');
+  t.innerHTML = `<svg class="${cls}" viewBox="${box}" aria-hidden="true">${inner}</svg>`;
+  return t.content.firstChild;
+};
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch { /* opslag uit of vol */ } },
+};
+
+/* ---------- kleur uit de hoes ---------- */
+const INK = [23, 32, 58], WHITE = [255, 255, 255];
+const NO_COVER = [[35, 64, 200], [207, 58, 28], [255, 210, 74], [158, 220, 192], [247, 175, 203], [169, 211, 245], [20, 87, 63], [201, 188, 245]];
+const css = (c) => 'rgb(' + c.map(Math.round).join(',') + ')';
+function luminance(c) {
+  const [r, g, b] = c.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+function contrast(a, b) {
+  const [x, y] = [luminance(a), luminance(b)];
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+/* Achtergrond plus een tekstkleur die er altijd leesbaar op is (minstens 4,5:1). */
+function scheme(c) {
+  if (luminance(c) > 0.86) c = c.map((v) => v * 0.92); // bijna wit valt weg tegen de pagina
+  if (contrast(c, INK) >= 4.5) return { bg: css(c), fg: css(INK) };
+  while (contrast(c, WHITE) < 4.5) c = c.map((v) => v * 0.95);
+  return { bg: css(c), fg: '#fff' };
+}
+/* De meest voorkomende kleur, waarbij kleurige vlakken zwaarder tellen dan grijs, zwart en wit. */
+function dominant(img) {
+  const n = 32, cv = h('canvas', { width: n, height: n });
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  cx.drawImage(img, 0, 0, n, n);
+  const px = cx.getImageData(0, 0, n, n).data, bins = new Map();
+  for (let i = 0; i < px.length; i += 4) {
+    const c = [px[i], px[i + 1], px[i + 2]];
+    const w = 0.15 + (Math.max(...c) - Math.min(...c)) / 255;
+    const key = (c[0] >> 5) * 64 + (c[1] >> 5) * 8 + (c[2] >> 5);
+    const b = bins.get(key) || [0, 0, 0, 0];
+    c.forEach((v, k) => (b[k] += v * w));
+    b[3] += w;
+    bins.set(key, b);
+  }
+  const top = [...bins.values()].reduce((a, b) => (b[3] > a[3] ? b : a));
+  return top.slice(0, 3).map((v) => v / top[3]);
+}
+const colors = new Map();
+function colorOf(r) {
+  if (!r.cover) {
+    const n = [...(r.artist + r.title)].reduce((a, ch) => (a * 31 + ch.codePointAt(0)) >>> 0, 7);
+    return Promise.resolve(scheme(NO_COVER[n % NO_COVER.length]));
+  }
+  if (!colors.has(r.cover)) {
+    colors.set(r.cover, new Promise((ok) => {
+      const img = new Image();
+      img.onload = () => { try { ok(scheme(dominant(img))); } catch { ok(scheme([217, 224, 235])); } };
+      img.onerror = () => ok(scheme([217, 224, 235]));
+      img.src = coverUrl(r);
+    }));
+  }
+  return colors.get(r.cover);
+}
+const paint = (el, r) => colorOf(r).then((c) => { el.style.setProperty('--c', c.bg); el.style.setProperty('--f', c.fg); });
+/* Kleur van het menu en de band bovenaan; zonder argument terug naar wit. */
+function setBand(c) {
+  const s = document.documentElement.style;
+  if (c) { s.setProperty('--band', c.bg); s.setProperty('--band-fg', c.fg); }
+  else { s.removeProperty('--band'); s.removeProperty('--band-fg'); }
+  document.querySelector('meta[name=theme-color]').content = c ? c.bg : '#ffffff';
+}
+
+const coverUrl = (r) => '/covers/' + encodeURIComponent(r.cover);
+function coverEl(r) {
+  if (r.cover) return h('img', { src: coverUrl(r), alt: 'Hoes van ' + r.title, loading: 'lazy', class: 'cover' });
+  const e = h('div', { class: 'cover nocover' }, r.title);
+  paint(e, r);
+  return e;
+}
+const DISC = {
+  LP: ['#0e1426', '#3a4460', '#ffd24a'],
+  CD: ['#dce3ec', '#b4c0d0', '#f7f9fc'],
+};
+function sleeve(r) {
+  const d = DISC[r.medium];
+  return h('div', { class: 'sleeve' + (d ? '' : ' plain') },
+    d && svg('disc', '0 0 100 100', `<circle cx="50" cy="50" r="50" fill="${d[0]}"/><g fill="none" stroke="${d[1]}" stroke-width=".5">`
+      + [45, 38, 31, 24].map((x) => `<circle cx="50" cy="50" r="${x}"/>`).join('')
+      + `</g><circle cx="50" cy="50" r="16" fill="${d[2]}"/><circle cx="50" cy="50" r="2" fill="${d[0]}"/>`),
+    coverEl(r));
+}
 const facts = (r) => [r.year, r.label, r.catno, r.country].filter(Boolean).join(', ');
 const card = (r) =>
   h('a', { class: 'card', href: '#/release/' + r.id },
-    coverEl(r), h('b', null, r.title), h('span', { class: 'sub' }, r.artist), badge(r.medium));
+    coverEl(r),
+    h('div', { class: 'line' }, h('b', null, r.title), h('span', { class: 'med' }, SHORT[r.medium] || r.medium)),
+    h('div', { class: 'sub' }, r.artist));
+/* Een rug: knop op de startpagina, link in de collectie. De kleur volgt zodra de rug in beeld komt. */
+const inView = new IntersectionObserver((es) => es.forEach((e) => {
+  if (!e.isIntersecting) return;
+  inView.unobserve(e.target);
+  paint(e.target, e.target.release);
+}), { rootMargin: '200px' });
+function spine(r, onclick) {
+  const name = r.artist + ', ' + r.title + ' (' + (SHORT[r.medium] || r.medium) + ')';
+  const attrs = { class: 'spine m-' + r.medium, 'aria-label': name, title: name };
+  const e = onclick
+    ? h('button', { ...attrs, type: 'button', 'data-id': r.id, onclick }, h('span', null, r.title))
+    : h('a', { ...attrs, href: '#/release/' + r.id }, h('span', null, r.title));
+  e.release = r;
+  inView.observe(e);
+  return e;
+}
+const tracklist = (tracks) =>
+  h('ol', { class: 'tracks' }, tracks.map((t) =>
+    h('li', null,
+      h('span', { class: 'pos' }, t.position),
+      h('span', { class: 't' }, t.title, t.artist ? ' – ' + t.artist : null),
+      h('span', { class: 'dur' }, t.duration))));
+const heading = (r) => [
+  h('div', null,
+    h('p', { class: 'artist' }, r.artist),
+    h('h1', { class: r.title.length > 28 ? 'long' : null }, r.title)),
+  h('p', null, h('strong', null, SHORT[r.medium] || r.medium), facts(r) ? ', ' + facts(r) : null)];
 
 /* ---------- start ---------- */
-function infoBlock(r, full) {
-  return h('div', { class: 'info' },
-    h('p', { class: 'artist' }, r.artist),
-    h('h1', null, r.title),
-    h('p', { class: 'facts' }, badge(r.medium), ' ', facts(r)),
-    r.genres || r.styles ? h('p', null, [r.genres, r.styles].filter(Boolean).join(', ')) : null,
-    r.tracks.length
-      ? h('ol', { class: 'tracks' },
-          (full ? r.tracks : r.tracks.slice(0, 8)).map((t) =>
-            h('li', null,
-              h('span', { class: 'pos' }, t.position),
-              h('span', null, t.title, t.artist ? h('small', null, ' – ' + t.artist) : null),
-              h('span', { class: 'lead' }),
-              h('span', { class: 'dur' }, t.duration))))
-      : null);
-}
-
 async function viewHome() {
-  const box = h('section', { class: 'featured' });
-  const shuffle = h('button', { class: 'btn ghost', type: 'button', onclick: loadFeatured }, 'Andere plaat');
-  async function loadFeatured() {
+  const box = h('section', { class: 'band' });
+  let current = null, turn = 0;
+  const list = listView(false, (r) => show('/releases/' + r.id, true), () => current);
+  async function show(path, scroll) {
+    const mine = ++turn;
     try {
-      const r = await api('/random');
+      const r = await api(path);
+      const c = r && await colorOf(r);
+      if (mine !== turn || !box.isConnected) return;
       if (!r) {
+        list.hidden = true;
+        setBand(null);
         box.replaceChildren(h('div', { class: 'stack' },
           h('h1', null, 'Je collectie is nog leeg'),
           h('a', { class: 'btn', href: '#/toevoegen' }, 'Voeg je eerste plaat toe'),
           h('a', { href: '#/export' }, 'Of importeer een eerdere export')));
         return;
       }
-      const more = r.tracks.length > 8 ? h('a', { href: '#/release/' + r.id }, 'Alle ' + r.tracks.length + ' nummers') : null;
-      const info = infoBlock(r, false);
-      info.append(h('div', { class: 'row' },
-        h('a', { class: 'btn', href: '#/release/' + r.id }, 'Bekijk details'), shuffle));
-      if (more) info.append(h('p', null, more));
-      box.replaceChildren(h('div', { class: 'sleeve' }, coverEl(r)), info);
+      r.tracks ||= []; // de server laat een lege lijst weg
+      current = r.id;
+      setBand(c);
+      const more = r.tracks.length > 8;
+      box.replaceChildren(h('div', { class: 'featured' }, sleeve(r),
+        h('div', { class: 'info' }, heading(r),
+          r.tracks.length ? tracklist(r.tracks.slice(0, 8)) : null,
+          h('div', { class: 'row' },
+            h('a', { class: 'btn', href: '#/release/' + r.id }, more ? 'Bekijk alle ' + r.tracks.length + ' nummers' : 'Bekijk album'),
+            h('button', { class: 'btn ghost', type: 'button', onclick: () => show('/random') }, 'Andere plaat')))));
+      list.mark();
+      if (scroll) scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     } catch (e) { fail(e); }
   }
-  app.replaceChildren(box, listView(false));
-  loadFeatured();
+  app.replaceChildren(box, list);
+  show('/random');
 }
 
 /* ---------- lijst met zoeken (start + collectie) ---------- */
-function listView(all) {
+const uitgaven = (n) => n + (n === 1 ? ' uitgave' : ' uitgaven');
+
+/* all: de collectiepagina met hoezen of ruggen. Anders: de plank op de startpagina, waar `pick` een plaat uitlicht. */
+function listView(all, pick, current) {
   const PAGE = 48;
-  const st = { q: '', medium: '', offset: 0 };
-  const input = h('input', { type: 'search', placeholder: 'Zoek op artiest, titel, label, nummer of barcode', autocomplete: 'off', 'aria-label': 'Zoeken' });
-  const info = h('p', { class: 'muted' });
-  const grid = h('div', { class: 'grid' });
+  const st = { q: '', medium: '', total: 0, items: [], busy: false, turn: 0 };
+  let ruggen = all && store.get('weergave') === 'ruggen';
+  const input = h('input', { type: 'search', placeholder: 'Artiest, titel, label of nummer', autocomplete: 'off', 'aria-label': 'Zoeken in je collectie' });
+  const info = h('p', { class: 'muted', role: 'status' });
+  const body = h('div');
   const more = h('button', { class: 'btn ghost', type: 'button', hidden: true, onclick: () => load(false) }, 'Meer laden');
-  const chips = all
-    ? h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter op medium' },
-        [['', 'Alles'], ['CD', 'CD'], ['LP', 'LP'], ['Digital', 'MP3']].map(([v, l]) =>
-          h('button', { class: 'chip', type: 'button', 'aria-pressed': String(v === ''), 'data-v': v, onclick: (ev) => {
-            st.medium = v;
-            chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c === ev.currentTarget)));
-            load(true);
-          } }, l)))
-    : null;
+  const end = h('span', { class: 'end' });
+  const nearEnd = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(false); }, { root: body, rootMargin: '0px 600px' });
+
+  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter op medium' });
+  async function drawChips() {
+    const opts = [['', 'Alles'], ['LP', 'LP'], ['CD', 'CD'], ['Digital', 'MP3'], ['Overig', 'Overig']];
+    try {
+      const n = await Promise.all(opts.map(([v]) => api('/releases?' + new URLSearchParams({ medium: v, limit: 1 })).then((d) => d.total)));
+      chips.replaceChildren(...opts.map(([v, l], i) => v === 'Overig' && !n[i] ? '' :
+        h('button', { class: 'chip', type: 'button', 'aria-pressed': String(v === st.medium), onclick: (ev) => {
+          st.medium = v;
+          chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c === ev.currentTarget)));
+          load(true);
+        } }, l + ' ', h('span', null, n[i]))));
+    } catch (e) { fail(e); }
+  }
+
+  const views = all && h('div', { class: 'switch', role: 'group', 'aria-label': 'Weergave' },
+    [[false, 'Hoezen'], [true, 'Ruggen']].map(([v, l]) =>
+      h('button', { type: 'button', 'aria-pressed': String(v === ruggen), onclick: (ev) => {
+        ruggen = v;
+        store.set('weergave', v ? 'ruggen' : 'hoezen');
+        views.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === ev.currentTarget)));
+        body.replaceChildren();
+        draw(st.items);
+      } }, l)));
+
+  function draw(items) {
+    body.className = all ? (ruggen ? 'shelves' : 'grid') : 'shelf';
+    if (all) body.append(...items.map((r) => (ruggen ? spine(r) : card(r))));
+    else {
+      end.remove();
+      body.append(...items.map((r) => spine(r, () => pick(r))), end);
+      mark();
+    }
+  }
+  function mark() {
+    body.querySelectorAll('.spine').forEach((e) => e.setAttribute('aria-pressed', String(e.release.id === current())));
+  }
 
   async function load(reset) {
-    if (reset) { st.offset = 0; grid.replaceChildren(); }
-    if (!all && !st.q) { info.textContent = ''; more.hidden = true; return; }
+    if (!reset && (st.busy || st.items.length >= st.total)) return;
+    const mine = reset ? ++st.turn : st.turn;
+    st.busy = true;
     try {
-      const p = new URLSearchParams({ q: st.q, medium: st.medium, limit: PAGE, offset: st.offset });
-      const d = await api('/releases?' + p);
-      d.items.forEach((r) => grid.append(card(r)));
-      st.offset += d.items.length;
-      more.hidden = st.offset >= d.total;
-      info.textContent = d.total
-        ? d.total + (d.total === 1 ? ' uitgave' : ' uitgaven')
-        : st.q || st.medium ? 'Niets gevonden.' : 'Nog niets in je collectie.';
-    } catch (e) { fail(e); }
+      const d = await api('/releases?' + new URLSearchParams({ q: st.q, medium: st.medium, limit: PAGE, offset: reset ? 0 : st.items.length }));
+      if (mine !== st.turn) return; // er is intussen een nieuwe zoekopdracht gestart
+      if (reset) { st.items = []; body.replaceChildren(); body.scrollLeft = 0; }
+      st.items.push(...d.items);
+      st.total = d.total;
+      draw(d.items);
+      more.hidden = !all || st.items.length >= st.total;
+      info.textContent = st.total ? (all || st.q ? uitgaven(st.total) : '')
+        : st.q || st.medium ? 'Niets gevonden. Pas je zoekwoord of filter aan.' : 'Nog niets in je collectie.';
+    } catch (e) { if (mine === st.turn) fail(e); }
+    finally {
+      if (mine === st.turn) {
+        st.busy = false;
+        // Opnieuw waarnemen: is het einde van de plank nog in beeld, dan komt de volgende lading er meteen bij.
+        if (!all) { nearEnd.disconnect(); if (st.items.length < st.total) nearEnd.observe(end); }
+      }
+    }
   }
   let t;
   input.addEventListener('input', () => {
     clearTimeout(t);
     t = setTimeout(() => { st.q = input.value.trim(); load(true); }, 250);
   });
-  const wrap = h('section', { class: 'search' }, input, chips, info, grid, more);
+  const wrap = h('section', { class: 'page', 'aria-label': all ? null : 'In de kast' },
+    all ? h('div', { class: 'title' }, h('h1', null, 'Collectie')) : null,
+    h('div', { class: 'tools' },
+      h('label', { class: 'searchbox' }, svg('', '0 0 24 24', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'), input),
+      chips, views),
+    info, body, h('div', null, more));
+  wrap.mark = mark;
+  drawChips();
   load(true);
   return wrap;
 }
 
 function viewCollection() {
-  app.replaceChildren(
-    h('div', { class: 'row head' }, h('h2', null, 'Collectie'), h('a', { class: 'btn ghost', href: '#/export' }, 'Export / import')),
-    listView(true));
+  app.replaceChildren(listView(true));
 }
 
 /* ---------- export en import ---------- */
@@ -164,7 +323,7 @@ function viewExport() {
     try {
       await Promise.all(boxes.map(async (b) => {
         const { total } = await api('/releases?' + new URLSearchParams({ medium: b.v, limit: 1 }));
-        b.n.textContent = '(' + total + ')';
+        b.n.textContent = total;
         b.cb.disabled = !total;
         b.cb.checked = total > 0;
       }));
@@ -183,7 +342,7 @@ function viewExport() {
     catch (e) { out.replaceChildren(h('p', { class: 'error' }, e.message)); pick.disabled = false; }
     file.value = '';
   } });
-  const pick = h('button', { class: 'btn', type: 'button', onclick: () => file.click() }, 'Kies exportbestand');
+  const pick = h('button', { class: 'btn ghost', type: 'button', onclick: () => file.click() }, 'Kies exportbestand');
 
   function showPreview(name, p) {
     const over = h('input', { type: 'checkbox', onchange: label });
@@ -223,28 +382,31 @@ function viewExport() {
       h('div', { class: 'row' }, go, cancel)));
   }
 
-  app.replaceChildren(
-    h('h2', null, 'Export en import'),
-    h('section', { class: 'block' },
-      h('h3', null, 'Exporteren'),
-      h('p', { class: 'muted' }, 'Je krijgt één zip-bestand met alle gegevens, notities, nummers en hoezen.'),
-      h('div', { class: 'checks', role: 'group', 'aria-label': 'Wat wil je exporteren?' }, boxes.map((b) => b.el)),
-      link),
-    h('section', { class: 'block' },
-      h('h3', null, 'Importeren'),
-      h('p', { class: 'muted' }, 'Kies een eerder gemaakte export. Je ziet eerst wat erin staat; daarna bevestig je.'),
-      pick, file, out));
+  app.replaceChildren(h('div', { class: 'page' },
+    h('div', { class: 'title' }, h('h1', null, 'Export en import')),
+    h('div', { class: 'cols' },
+      h('section', null,
+        h('h2', null, 'Exporteren'),
+        h('p', { class: 'muted' }, 'Je krijgt één zip-bestand met alle gegevens, notities, nummers en hoezen.'),
+        h('div', { class: 'checks', role: 'group', 'aria-label': 'Wat wil je exporteren?' }, boxes.map((b) => b.el)),
+        link),
+      h('section', null,
+        h('h2', null, 'Importeren'),
+        h('p', { class: 'muted', style: 'margin-bottom:20px' }, 'Kies een eerder gemaakte export. Je ziet eerst wat erin staat; daarna bevestig je.'),
+        pick, file, out))));
   update();
   counts();
 }
 
 /* ---------- detail ---------- */
 async function viewRelease(id) {
+  const here = location.hash;
   try {
     const r = await api('/releases/' + id);
-    const sel = h('select', { id: 'medium', 'aria-label': 'Medium' },
+    r.tracks ||= []; // de server laat een lege lijst weg
+    const sel = h('select', { id: 'medium' },
       MEDIA.map(([v, l]) => h('option', { value: v, selected: v === r.medium }, l)));
-    const notes = h('textarea', { id: 'notes', 'aria-label': 'Notities' }, r.notes);
+    const notes = h('textarea', { id: 'notes', placeholder: 'Bijvoorbeeld staat, herkomst of plek in de kast' }, r.notes);
     const save = h('button', { class: 'btn', type: 'button', onclick: async () => {
       try { await api('/releases/' + id, { method: 'PATCH', body: JSON.stringify({ medium: sel.value, notes: notes.value }) }); toast('Opgeslagen'); }
       catch (e) { fail(e); }
@@ -254,17 +416,28 @@ async function viewRelease(id) {
       try { await api('/releases/' + id, { method: 'DELETE' }); toast('Verwijderd'); location.hash = '#/collectie'; }
       catch (e) { fail(e); }
     } }, 'Verwijderen');
-    const info = infoBlock(r, true);
-    info.append(
-      r.barcode ? h('p', { class: 'muted' }, 'Barcode: ' + r.barcode) : null,
-      r.discogs_id ? h('p', null, h('a', { href: 'https://www.discogs.com/release/' + r.discogs_id, target: '_blank', rel: 'noopener' }, 'Bekijk op Discogs')) : null,
-      h('div', { class: 'stack' },
-        h('label', { for: 'medium' }, 'Medium'), sel,
-        h('label', { for: 'notes' }, 'Notities'), notes,
-        h('div', { class: 'row' }, save, del)));
-    app.replaceChildren(h('section', { class: 'featured' }, h('div', { class: 'sleeve' }, coverEl(r)), info));
+    const c = await colorOf(r);
+    if (location.hash !== here) return;
+    setBand(c);
+    const genres = [r.genres, r.styles].filter(Boolean).join(', ');
+    app.replaceChildren(
+      h('section', { class: 'band' }, h('div', { class: 'featured detail' }, sleeve(r), h('div', { class: 'info' }, heading(r)))),
+      h('div', { class: 'page', style: 'padding-top:48px' }, h('div', { class: 'cols' },
+        h('section', { class: 'wide stack' },
+          h('h2', null, 'Nummers'),
+          r.tracks.length ? h('div', { class: 'full' }, tracklist(r.tracks)) : h('p', { class: 'muted' }, 'Van deze uitgave zijn geen nummers bekend.')),
+        h('section', { class: 'side stack' },
+          h('h2', null, 'Jouw exemplaar'),
+          h('div', { class: 'field full' }, h('label', { for: 'medium' }, 'Medium'), sel),
+          h('div', { class: 'field full' }, h('label', { for: 'notes' }, 'Notities'), notes),
+          h('div', { class: 'row' }, save, del),
+          h('div', { class: 'muted' },
+            genres ? h('p', null, 'Genre: ' + genres) : null,
+            r.barcode ? h('p', null, 'Barcode: ' + r.barcode) : null),
+          r.discogs_id ? h('a', { href: 'https://www.discogs.com/release/' + r.discogs_id, target: '_blank', rel: 'noopener' }, 'Bekijk op Discogs') : null))));
   } catch (e) {
-    app.replaceChildren(h('p', null, e.message), h('a', { href: '#/collectie' }, 'Terug naar de collectie'));
+    if (location.hash !== here) return;
+    app.replaceChildren(h('div', { class: 'page' }, h('p', null, e.message), h('a', { href: '#/collectie' }, 'Terug naar de collectie')));
   }
 }
 
@@ -310,7 +483,7 @@ async function scanWithCamera() {
     const done = (val, err) => { stop(); overlay.remove(); err ? reject(err) : resolve(val); };
     const overlay = h('div', { class: 'scanner' },
       h('p', null, 'Houd de barcode in beeld'), video,
-      h('button', { class: 'btn ghost', type: 'button', style: 'color:var(--paper);border-color:var(--paper)', onclick: () => done(null) }, 'Annuleren'));
+      h('button', { class: 'btn ghost', type: 'button', onclick: () => done(null) }, 'Annuleren'));
     document.body.append(overlay);
     try {
       if ('BarcodeDetector' in window) {
@@ -338,21 +511,24 @@ async function scanWithCamera() {
 /* ---------- toevoegen ---------- */
 function viewAdd() {
   const modes = {
-    barcode: { label: 'Barcode', ph: 'Cijfers onder de streepjescode', param: 'barcode' },
+    barcode: { label: 'Barcode', ph: 'Cijfers onder de code', param: 'barcode' },
     catno: { label: 'Catalogusnummer', ph: 'Bijvoorbeeld SHVL 804', param: 'catno' },
-    q: { label: 'Zoeken op naam', ph: 'Artiest en titel', param: 'q' },
+    q: { label: 'Naam', ph: 'Artiest en titel', param: 'q' },
   };
   let mode = 'barcode';
   let lastBarcode = '';
-  const input = h('input', { type: 'text', inputmode: 'search', autocomplete: 'off', 'aria-label': 'Zoekterm' });
-  const results = h('div');
-  const tools = h('div', { class: 'row' });
-  const tabs = h('div', { class: 'tabs', role: 'tablist' });
+  const input = h('input', { type: 'text', id: 'term', inputmode: 'search', autocomplete: 'off' });
+  const term = h('label', { for: 'term' });
+  const results = h('section', { class: 'wide hits', 'aria-live': 'polite' });
+  const tools = h('div', { class: 'scan' });
+  const tabs = h('div', { class: 'chips', role: 'group', 'aria-label': 'Zoekmethode' });
 
   function drawModes() {
     tabs.replaceChildren(...Object.entries(modes).map(([k, m]) =>
-      h('button', { class: 'chip', type: 'button', role: 'tab', 'aria-pressed': String(k === mode), onclick: () => { mode = k; drawModes(); input.focus(); } }, m.label)));
+      h('button', { class: 'chip', type: 'button', 'aria-pressed': String(k === mode), onclick: () => { mode = k; drawModes(); input.focus(); } }, m.label)));
+    term.textContent = modes[mode].label;
     input.placeholder = modes[mode].ph;
+    tools.hidden = mode !== 'barcode';
     input.inputMode = mode === 'barcode' ? 'numeric' : 'search';
     const photo = h('input', { type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: async (ev) => {
       const f = ev.target.files[0];
@@ -363,12 +539,15 @@ function viewAdd() {
       } catch (e) { fail(e); }
       ev.target.value = '';
     } });
-    tools.replaceChildren(...(mode === 'barcode' ? [
-      h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
-        try { const c = await scanWithCamera(); if (c) useBarcode(c); } catch (e) { fail(e); }
-      } }, 'Scan met camera'),
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => photo.click() }, 'Foto van barcode'),
-      photo] : []));
+    tools.replaceChildren(
+      svg('', '0 0 220 80', '<path d="' + [[10, 4], [18, 2], [26, 7], [37, 3], [46, 2], [52, 8], [64, 3], [73, 5], [82, 2], [90, 3], [97, 7], [108, 2], [114, 4],
+        [124, 8], [136, 2], [142, 3], [151, 6], [161, 2], [168, 4], [176, 8], [188, 2], [195, 3], [203, 6]].map(([x, w]) => `M${x} 8h${w}v64h-${w}z`).join('') + '"/>'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', type: 'button', onclick: async () => {
+          try { const c = await scanWithCamera(); if (c) useBarcode(c); } catch (e) { fail(e); }
+        } }, 'Scan met camera'),
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => photo.click() }, 'Foto van barcode')),
+      photo);
   }
 
   function useBarcode(code) {
@@ -385,46 +564,51 @@ function viewAdd() {
     results.replaceChildren(h('p', { class: 'muted' }, 'Zoeken op Discogs…'));
     try {
       const hits = await api('/discogs/search?' + new URLSearchParams({ [modes[mode].param]: v }));
-      results.replaceChildren(hits.length
-        ? h('div', null, hits.map(hitRow))
-        : h('p', null, 'Niets gevonden. Probeer een ander zoekveld, bijvoorbeeld het catalogusnummer of de naam.'));
+      results.replaceChildren(...hits.length
+        ? [h('h2', null, uitgaven(hits.length) + ' gevonden'), ...hits.map(hitRow)]
+        : [h('p', null, 'Niets gevonden. Probeer een ander zoekveld, bijvoorbeeld het catalogusnummer of de naam.')]);
     } catch (e) { results.replaceChildren(); fail(e); }
   }
 
   function hitRow(hit) {
     const guess = /\bCD\b/.test(hit.formats) ? 'CD' : /Vinyl|LP/.test(hit.formats) ? 'LP' : /File|MP3/.test(hit.formats) ? 'Digital' : '';
     const acts = h('div', { class: 'acts' });
-    const addBtn = (m, label) => h('button', { class: 'btn' + (guess === m ? '' : ' ghost'), type: 'button', onclick: async (ev) => {
+    const addBtn = (m, label) => h('button', { class: 'btn small' + (guess === m ? '' : ' ghost'), type: 'button', 'aria-label': hit.title + ' toevoegen als ' + label, onclick: async () => {
       acts.querySelectorAll('button').forEach((b) => (b.disabled = true));
       try {
         const r = await api('/releases', { method: 'POST', body: JSON.stringify({ discogs_id: hit.id, medium: m, barcode: mode === 'barcode' ? lastBarcode : '' }) });
         toast('Toegevoegd: ' + r.title);
-        acts.replaceChildren(h('a', { class: 'btn ghost', href: '#/release/' + r.id }, 'Bekijk in collectie'));
+        acts.replaceChildren(h('a', { class: 'btn small ghost', href: '#/release/' + r.id }, 'Bekijk in collectie'));
       } catch (e) {
         fail(e);
         acts.querySelectorAll('button').forEach((b) => (b.disabled = false));
       }
-    } }, '+ ' + label);
-    acts.append(addBtn('CD', 'CD'), addBtn('LP', 'LP'), addBtn('Digital', 'MP3'));
+    } }, label);
+    acts.append(addBtn('LP', 'LP'), addBtn('CD', 'CD'), addBtn('Digital', 'MP3'));
     const thumb = hit.thumb
-      ? h('img', { src: '/api/discogs/img?url=' + encodeURIComponent(hit.thumb), alt: '', loading: 'lazy' })
-      : h('div', { class: 'nocover' });
+      ? h('img', { src: '/api/discogs/img?url=' + encodeURIComponent(hit.thumb), alt: '', loading: 'lazy', class: 'cover' })
+      : h('div', { class: 'cover nocover' });
     return h('div', { class: 'hit' }, thumb,
-      h('div', null, h('b', null, hit.title),
+      h('div', { class: 'what' }, h('b', null, hit.title),
         h('small', null, [hit.formats, hit.year, hit.country].filter(Boolean).join(', ')),
         h('small', null, [hit.label, hit.catno].filter(Boolean).join(', '))),
       acts);
   }
 
-  app.replaceChildren(
-    h('h2', null, 'Toevoegen'),
-    h('p', { class: 'muted' }, 'Zoek de uitgave op Discogs en kies het medium dat je bezit.'),
-    tabs,
-    h('form', { class: 'stack', onsubmit: search },
-      input, h('div', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, 'Zoeken'), tools)),
-    results);
+  app.replaceChildren(h('div', { class: 'page' },
+    h('div', { class: 'title' },
+      h('h1', null, 'Toevoegen'),
+      h('p', { class: 'muted' }, 'Zoek de uitgave op Discogs en kies het medium dat je bezit.')),
+    h('div', { class: 'cols' },
+      h('section', { class: 'side stack' }, tabs,
+        h('div', { class: 'full' }, tools),
+        h('form', { class: 'ask full', onsubmit: search },
+          h('div', { class: 'field' }, term, input),
+          h('button', { class: 'btn', type: 'submit' }, 'Zoeken'))),
+      results)));
   drawModes();
-  input.focus();
+  // Op een telefoon zou het toetsenbord meteen over de scanknoppen schuiven.
+  if (matchMedia('(pointer: fine)').matches) input.focus();
 }
 
 /* ---------- router ---------- */
@@ -434,6 +618,7 @@ function route() {
   const key = first === 'release' || first === 'export' ? 'collectie' : first || 'home';
   document.querySelectorAll('nav a').forEach((a) => a.dataset.r === key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   window.scrollTo(0, 0);
+  if (first && first !== 'release') setBand(null);
   if (first === 'collectie') viewCollection();
   else if (first === 'toevoegen') viewAdd();
   else if (first === 'export') viewExport();

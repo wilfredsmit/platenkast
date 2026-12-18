@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#1d4a4f">
+<meta name="theme-color" content="#ffffff">
 <title>Platenkast</title>
 <link rel="stylesheet" href="/style.css">
 </head>
@@ -11,12 +11,16 @@
 <header class="top">
   <a class="brand" href="#/">Platenkast</a>
   <nav id="nav" aria-label="Hoofdmenu">
-    <a href="#/" data-r="home">Start</a>
-    <a href="#/collectie" data-r="collectie">Collectie</a>
-    <a href="#/toevoegen" data-r="toevoegen">Toevoegen</a>
+    <a href="#/" data-r="home"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>Start</a>
+    <a href="#/collectie" data-r="collectie"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 4l4 16"/></svg>Collectie</a>
+    <a href="#/toevoegen" data-r="toevoegen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Toevoegen</a>
   </nav>
 </header>
 <main id="app"></main>
+<footer class="foot">
+  <span>Platenkast versie {{VERSIE}}</span>
+  <a href="#/export">Export en import</a>
+</footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/app.js"></script>
 </body>

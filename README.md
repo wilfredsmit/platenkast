@@ -27,7 +27,7 @@ Zet voor live scannen een reverse proxy met TLS voor de app (bijv. Nginx Proxy M
 
 ## Export en import
 
-Via *Collectie → Export / import*. De export is één zip met `collectie.json` (alle velden, notities en
+Via *Export en import*, onderaan elke pagina. De export is één zip met `collectie.json` (alle velden, notities en
 tracklists) en de map `hoezen/`. Je kiest zelf welke media meegaan.
 
 Bij importeren zie je eerst wat er in het bestand staat; pas na bevestigen wordt er opgeslagen. Albums die
@@ -52,6 +52,8 @@ bestanden staan in `DATA_DIR/tmp`; houd daar ruimte vrij ter grootte van de expo
     cargo test
 
 Gebouwd en getest met Rust 1.85 (de versie in Debian 13); `Cargo.lock` hoort bij het project.
+Het versienummer onderaan elke pagina komt bij het bouwen uit `version` in `Cargo.toml`.
+Het lettertype Familjen Grotesk is ingebouwd (SIL Open Font License, zie `static/fonts/OFL.txt`).
 Er is geen authenticatie: draai de app alleen op je eigen netwerk of zet er een proxy met login voor.
 
 ## API

@@ -188,8 +188,9 @@ async fn api_img(State(s): State<AppState>, Query(p): Query<ImgQ>) -> Res<Respon
     Ok(([(CONTENT_TYPE, ct), (CACHE_CONTROL, "public, max-age=86400".to_string())], bytes).into_response())
 }
 
-async fn index() -> Html<&'static str> {
-    Html(include_str!("../static/index.html"))
+/// De pagina met het versienummer uit Cargo.toml in de voettekst.
+async fn index() -> Html<String> {
+    Html(include_str!("../static/index.html").replace("{{VERSIE}}", env!("CARGO_PKG_VERSION")))
 }
 async fn css() -> impl IntoResponse {
     ([(CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../static/style.css"))
@@ -202,6 +203,15 @@ async fn zxing() -> impl IntoResponse {
         [(CONTENT_TYPE, "text/javascript; charset=utf-8"), (CACHE_CONTROL, "public, max-age=604800")],
         include_bytes!("../static/zxing.min.js").as_slice(),
     )
+}
+
+async fn font(Path(name): Path<String>) -> Response {
+    let bytes: &'static [u8] = match name.as_str() {
+        "familjen-grotesk-latin.woff2" => include_bytes!("../static/fonts/familjen-grotesk-latin.woff2"),
+        "familjen-grotesk-latin-ext.woff2" => include_bytes!("../static/fonts/familjen-grotesk-latin-ext.woff2"),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([(CONTENT_TYPE, "font/woff2"), (CACHE_CONTROL, "public, max-age=604800")], bytes).into_response()
 }
 
 #[tokio::main]
@@ -237,6 +247,7 @@ async fn main() {
         .route("/style.css", get(css))
         .route("/app.js", get(js))
         .route("/zxing.min.js", get(zxing))
+        .route("/fonts/{name}", get(font))
         .route("/api/releases", get(api_list).post(api_add))
         .route("/api/releases/{id}", get(api_get).patch(api_patch).delete(api_delete))
         .route("/api/random", get(api_random))
@@ -253,4 +264,14 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(&bind).await.expect("poort in gebruik?");
     tracing::info!("Platenkast luistert op http://{bind}");
     axum::serve(listener, app).await.unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    #[tokio::test]
+    async fn versie_staat_op_de_pagina() {
+        let html = super::index().await.0;
+        assert!(html.contains(concat!("Platenkast versie ", env!("CARGO_PKG_VERSION"))));
+        assert!(!html.contains("{{"));
+    }
 }
