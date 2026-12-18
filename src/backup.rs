@@ -91,7 +91,7 @@ fn bad(msg: impl Into<String>) -> AppError {
 
 /* ---------- export ---------- */
 
-fn export(db: &Mutex<Connection>, covers: &FsPath, tmp: &FsPath, media: &[String]) -> Res<(File, String)> {
+pub fn export(db: &Mutex<Connection>, covers: &FsPath, tmp: &FsPath, media: &[String]) -> Res<(File, String)> {
     // De lock alleen vasthouden voor het lezen van de database, niet tijdens het inpakken.
     let (mut albums, now) = {
         let conn = db.lock().unwrap();
@@ -252,7 +252,7 @@ fn preview(conn: &Mutex<Connection>, path: &FsPath) -> Res<Preview> {
 }
 
 /// Extensie op basis van de inhoud; al het andere (svg, html, ...) weigeren we.
-fn image_ext(b: &[u8]) -> Option<&'static str> {
+pub fn image_ext(b: &[u8]) -> Option<&'static str> {
     if b.starts_with(&[0xFF, 0xD8, 0xFF]) {
         Some("jpg")
     } else if b.starts_with(b"\x89PNG\r\n\x1a\n") {

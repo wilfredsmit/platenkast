@@ -1,6 +1,8 @@
 mod backup;
 mod db;
 mod discogs;
+mod nacht;
+mod zoek;
 
 use axum::{
     extract::{Path, Query, State},
@@ -10,12 +12,13 @@ use axum::{
     Json, Router,
 };
 use rusqlite::Connection;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     env,
     path::PathBuf,
     sync::{Arc, Mutex},
+    time::{SystemTime, UNIX_EPOCH},
 };
 use tower_http::{services::ServeDir, trace::TraceLayer};
 
@@ -50,6 +53,7 @@ struct AppState {
     covers: PathBuf,
     tmp: PathBuf,
     pending: backup::Pending,
+    nacht: Arc<nacht::Nacht>,
 }
 
 #[derive(Deserialize)]
@@ -58,6 +62,8 @@ struct ListQ {
     q: String,
     #[serde(default)]
     medium: String,
+    #[serde(default)]
+    sort: String,
     limit: Option<i64>,
     offset: Option<i64>,
 }
@@ -97,6 +103,7 @@ async fn api_list(State(s): State<AppState>, Query(p): Query<ListQ>) -> Res<Json
         &conn,
         p.q.trim(),
         &p.medium,
+        &p.sort,
         p.limit.unwrap_or(48).clamp(1, 200),
         p.offset.unwrap_or(0).max(0),
     )?;
@@ -113,7 +120,27 @@ async fn api_get(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Json<db:
     db::get(&conn, id)?.map(Json).ok_or_else(|| AppError::new(404, "Niet in je collectie"))
 }
 
-async fn api_add(State(s): State<AppState>, Json(req): Json<AddReq>) -> Res<(StatusCode, Json<db::Release>)> {
+#[derive(Serialize)]
+struct Added {
+    #[serde(flatten)]
+    release: db::Release,
+    /// Discogs heeft wel een hoes, maar die kon niet worden opgehaald.
+    hoes_mislukt: bool,
+}
+
+/// Haalt de hoes op en bewaart hem onder een nieuwe naam, zodat geen browser de vorige uit de cache toont.
+/// `None`: Discogs heeft geen hoes bij deze uitgave.
+async fn save_cover(s: &AppState, discogs_id: i64, v: &serde_json::Value) -> Res<Option<String>> {
+    let Some(url) = discogs::cover_url(v) else { return Ok(None) };
+    let (bytes, _) = s.discogs.image(&url).await?;
+    let ext = backup::image_ext(&bytes).ok_or_else(|| AppError::new(502, "Discogs stuurde geen bruikbare afbeelding"))?;
+    let t = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
+    let name = format!("{discogs_id}-{t}.{ext}");
+    tokio::fs::write(s.covers.join(&name), bytes).await?;
+    Ok(Some(name))
+}
+
+async fn api_add(State(s): State<AppState>, Json(req): Json<AddReq>) -> Res<(StatusCode, Json<Added>)> {
     {
         let conn = s.db.lock().unwrap();
         if db::find_by_discogs(&conn, req.discogs_id)?.is_some() {
@@ -130,24 +157,55 @@ async fn api_add(State(s): State<AppState>, Json(req): Json<AddReq>) -> Res<(Sta
     }
     new.notes = req.notes.unwrap_or_default();
 
-    if let Some(url) = discogs::cover_url(&v) {
-        match s.discogs.image(&url).await {
-            Ok((bytes, ct)) => {
-                let ext = if ct.contains("png") { "png" } else { "jpg" };
-                let name = format!("{}.{ext}", req.discogs_id);
-                tokio::fs::write(s.covers.join(&name), bytes).await?;
-                new.cover = Some(name);
-            }
-            Err(e) => tracing::warn!("cover niet opgehaald: {}", e.1),
+    let mut hoes_mislukt = false;
+    match save_cover(&s, req.discogs_id, &v).await {
+        Ok(name) => new.cover = name,
+        Err(e) => {
+            hoes_mislukt = true;
+            tracing::warn!("hoes van {} niet opgehaald: {}", req.discogs_id, e.1);
         }
     }
 
-    let rel = {
+    let saved = {
         let mut conn = s.db.lock().unwrap();
-        let id = db::insert(&mut conn, &new)?;
-        db::get(&conn, id)?.ok_or_else(|| AppError::new(500, "Opslaan mislukt"))?
+        db::insert(&mut conn, &new).and_then(|id| db::get(&conn, id))
     };
-    Ok((StatusCode::CREATED, Json(rel)))
+    match saved {
+        Ok(Some(release)) => Ok((StatusCode::CREATED, Json(Added { release, hoes_mislukt }))),
+        other => {
+            if let Some(name) = &new.cover {
+                let _ = tokio::fs::remove_file(s.covers.join(name)).await;
+            }
+            Err(other.err().map_or_else(|| AppError::new(500, "Opslaan mislukt"), AppError::from))
+        }
+    }
+}
+
+/// `POST /api/releases/{id}/cover` haalt de hoes (opnieuw) op bij Discogs.
+async fn api_cover(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Json<db::Release>> {
+    let vorige = {
+        let conn = s.db.lock().unwrap();
+        db::get(&conn, id)?.ok_or_else(|| AppError::new(404, "Niet in je collectie"))?
+    };
+    let did = vorige.discogs_id.ok_or_else(|| AppError::new(400, "Dit album heeft geen Discogs-nummer"))?;
+    let v = s.discogs.release(did).await?;
+    let name = save_cover(&s, did, &v).await?.ok_or_else(|| AppError::new(404, "Discogs heeft geen hoes bij deze uitgave"))?;
+    let nieuw = {
+        let conn = s.db.lock().unwrap();
+        db::set_cover(&conn, id, &name).and_then(|_| db::get(&conn, id))
+    };
+    match nieuw {
+        Ok(Some(r)) => {
+            if let Some(oud) = vorige.cover {
+                let _ = tokio::fs::remove_file(s.covers.join(oud)).await;
+            }
+            Ok(Json(r))
+        }
+        _ => {
+            let _ = tokio::fs::remove_file(s.covers.join(name)).await;
+            Err(AppError::new(500, "Hoes opslaan mislukt"))
+        }
+    }
 }
 
 async fn api_patch(State(s): State<AppState>, Path(id): Path<i64>, Json(p): Json<PatchReq>) -> Res<Json<db::Release>> {
@@ -180,7 +238,13 @@ async fn api_delete(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Statu
 }
 
 async fn api_search(State(s): State<AppState>, Query(p): Query<SearchQ>) -> Res<Json<Vec<discogs::Hit>>> {
-    Ok(Json(s.discogs.search(&p.barcode, &p.catno, &p.q).await?))
+    let mut hits = s.discogs.search(&p.barcode, &p.catno, &p.q).await?;
+    let keys: Vec<_> = hits.iter().map(|h| (h.id, discogs::clean_hit(&h.title))).collect();
+    let kast = db::in_kast(&s.db.lock().unwrap(), &keys)?;
+    for (h, k) in hits.iter_mut().zip(kast) {
+        h.in_kast = k;
+    }
+    Ok(Json(hits))
 }
 
 async fn api_img(State(s): State<AppState>, Query(p): Query<ImgQ>) -> Res<Response> {
@@ -247,7 +311,9 @@ async fn main() {
         covers: covers.clone(),
         tmp,
         pending: Default::default(),
+        nacht: Arc::new(nacht::Nacht::uit_omgeving(&data)),
     };
+    tokio::spawn(nacht::bewaak(state.clone()));
 
     let app = Router::new()
         .route("/", get(index))
@@ -257,8 +323,11 @@ async fn main() {
         .route("/fonts/{name}", get(font))
         .route("/api/releases", get(api_list).post(api_add))
         .route("/api/releases/{id}", get(api_get).patch(api_patch).delete(api_delete))
+        .route("/api/releases/{id}/cover", post(api_cover))
         .route("/api/random", get(api_random))
         .route("/api/export", get(backup::api_export))
+        .route("/api/backups", get(nacht::api_list))
+        .route("/api/backups/{name}", get(nacht::api_download))
         .route("/api/import", post(backup::api_upload))
         .route("/api/import/{id}", post(backup::api_apply).delete(backup::api_cancel))
         .route("/api/discogs/search", get(api_search))

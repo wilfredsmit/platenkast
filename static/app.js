@@ -53,6 +53,13 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* opslag uit of vol */ } },
 };
 
+/* Onthoudt bij de huidige pagina in de geschiedenis waar je was, zodat teruggaan je daar weer brengt. */
+history.scrollRestoration = 'manual';
+function onthoud(data, url) {
+  // Browsers begrenzen het aantal aanroepen; dan mist hooguit de laatste stand.
+  try { history.replaceState({ ...history.state, ...data }, '', url); } catch { /* volgende keer weer */ }
+}
+
 /* ---------- kleur uit de hoes ---------- */
 const INK = [23, 32, 58], WHITE = [255, 255, 255];
 const NO_COVER = [[35, 64, 200], [207, 58, 28], [255, 210, 74], [158, 220, 192], [247, 175, 203], [169, 211, 245], [20, 87, 63], [201, 188, 245]];
@@ -190,6 +197,7 @@ const heading = (r) => [
 /* ---------- start ---------- */
 async function viewHome() {
   const box = h('section', { class: 'band' });
+  const terug = history.state?.plaat;
   let current = null, turn = 0;
   const list = listView(false, (r) => show('/releases/' + r.id, true), () => current);
   async function show(path, scroll) {
@@ -209,6 +217,7 @@ async function viewHome() {
       }
       r.tracks ||= []; // de server laat een lege lijst weg
       current = r.id;
+      onthoud({ plaat: r.id });
       setBand(c);
       const more = r.tracks.length > 8;
       box.replaceChildren(h('div', { class: 'featured' }, sleeve(r),
@@ -219,21 +228,30 @@ async function viewHome() {
             h('button', { class: 'btn ghost', type: 'button', onclick: () => show('/random') }, 'Andere plaat')))));
       list.mark();
       if (scroll) scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    } catch (e) { fail(e); }
+    } catch (e) {
+      if (path === '/releases/' + terug && !current) show('/random'); // intussen verwijderd
+      else fail(e);
+    }
   }
   app.replaceChildren(box, list);
-  show('/random');
+  list.boven = show(terug ? '/releases/' + terug : '/random');
 }
 
 /* ---------- lijst met zoeken (start + collectie) ---------- */
+const SORT = [['', 'Artiest'], ['titel', 'Titel'], ['nieuw', 'Laatst toegevoegd'], ['jaar', 'Jaar, oudste eerst'], ['jaar-af', 'Jaar, nieuwste eerst']];
 const uitgaven = (n) => n + (n === 1 ? ' uitgave' : ' uitgaven');
 
 /* all: de collectiepagina met hoezen of ruggen. Anders: de plank op de startpagina, waar `pick` een plaat uitlicht. */
 function listView(all, pick, current) {
   const PAGE = 48;
-  const st = { q: '', medium: '', total: 0, items: [], busy: false, turn: 0 };
+  const was = history.state?.lijst || {}; // gevuld als je terugkomt op deze pagina
+  const vraag = new URLSearchParams(all ? location.hash.split('?')[1] : was.vraag);
+  const st = { q: vraag.get('q') || '', medium: MEDIA_LABEL[vraag.get('medium')] ? vraag.get('medium') : '',
+    sort: SORT.some(([v]) => v === vraag.get('sort')) ? vraag.get('sort') : '', total: 0, items: [], busy: false, turn: 0 };
+  let hier = location.hash, klaar = false;
   let ruggen = all && store.get('weergave') === 'ruggen';
   const input = h('input', { type: 'search', placeholder: 'Artiest, titel, label of nummer', autocomplete: 'off', 'aria-label': 'Zoeken in je collectie' });
+  input.value = st.q;
   const info = h('p', { class: 'muted', role: 'status' });
   const body = h('div');
   const more = h('button', { class: 'btn ghost', type: 'button', hidden: true, onclick: () => load(false) }, 'Meer laden');
@@ -250,6 +268,7 @@ function listView(all, pick, current) {
           st.medium = v;
           chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c === ev.currentTarget)));
           load(true);
+          bewaar();
         } }, l + ' ', h('span', null, n[i]))));
     } catch (e) { fail(e); }
   }
@@ -264,6 +283,18 @@ function listView(all, pick, current) {
         draw(st.items);
       } }, l)));
 
+  const sorteer = all && h('label', { class: 'sort' }, 'Sorteer op',
+    h('select', { onchange: (ev) => { st.sort = ev.currentTarget.value; load(true); bewaar(); } },
+      SORT.map(([v, l]) => h('option', { value: v, selected: v === st.sort }, l))));
+
+  /* Zoekopdracht in het adres, de plek op de pagina in de geschiedenis. */
+  function bewaar() {
+    if (!klaar || !wrap.isConnected || location.hash !== hier) return; // je bent al ergens anders
+    const p = new URLSearchParams(Object.entries({ q: st.q, medium: st.medium, sort: st.sort }).filter(([, v]) => v)).toString();
+    if (all) hier = '#/collectie' + (p ? '?' + p : '');
+    onthoud({ lijst: { vraag: p, n: st.items.length, y: scrollY, x: body.scrollLeft } }, hier || undefined);
+  }
+
   function draw(items) {
     body.className = all ? (ruggen ? 'shelves' : 'grid') : 'shelf';
     if (all) body.append(...items.map((r) => (ruggen ? spine(r) : card(r))));
@@ -277,12 +308,12 @@ function listView(all, pick, current) {
     body.querySelectorAll('.spine').forEach((e) => e.setAttribute('aria-pressed', String(e.release.id === current())));
   }
 
-  async function load(reset) {
+  async function load(reset, aantal = PAGE) {
     if (!reset && (st.busy || st.items.length >= st.total)) return;
     const mine = reset ? ++st.turn : st.turn;
     st.busy = true;
     try {
-      const d = await api('/releases?' + new URLSearchParams({ q: st.q, medium: st.medium, limit: PAGE, offset: reset ? 0 : st.items.length }));
+      const d = await api('/releases?' + new URLSearchParams({ q: st.q, medium: st.medium, sort: st.sort, limit: aantal, offset: reset ? 0 : st.items.length }));
       if (mine !== st.turn) return; // er is intussen een nieuwe zoekopdracht gestart
       if (reset) { st.items = []; body.replaceChildren(); body.scrollLeft = 0; }
       st.items.push(...d.items);
@@ -303,17 +334,38 @@ function listView(all, pick, current) {
   let t;
   input.addEventListener('input', () => {
     clearTimeout(t);
-    t = setTimeout(() => { st.q = input.value.trim(); load(true); }, 250);
+    t = setTimeout(() => { if (wrap.isConnected) { st.q = input.value.trim(); load(true); bewaar(); } }, 250);
   });
   const wrap = h('section', { class: 'page', 'aria-label': all ? null : 'In de kast' },
     all ? h('div', { class: 'title' }, h('h1', null, 'Collectie')) : null,
     h('div', { class: 'tools' },
       h('label', { class: 'searchbox' }, svg('', '0 0 24 24', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'), input),
-      chips, views),
+      chips, sorteer, views),
     info, body, h('div', null, more));
   wrap.mark = mark;
-  drawChips();
-  load(true);
+  const chipsKlaar = drawChips();
+  (async () => {
+    await load(true, Math.min(Math.max(was.n || 0, PAGE), 200));
+    while (wrap.isConnected && st.items.length < Math.min(was.n || 0, st.total)) {
+      const n = st.items.length;
+      await load(false, 200);
+      if (st.items.length === n) break;
+    }
+    await chipsKlaar; // de filterknoppen schuiven de lijst omlaag
+    // Op de startpagina bepaalt de uitgelichte plaat de hoogte; wacht tot die er staat.
+    if (!all && was.y) await wrap.boven;
+    if (!wrap.isConnected || location.hash !== hier) return;
+    if (was.x) body.scrollLeft = was.x;
+    if (was.y) scrollTo(0, was.y);
+    klaar = true;
+    let s;
+    const later = () => { clearTimeout(s); s = setTimeout(bewaar, 150); };
+    const opScroll = () => (wrap.isConnected ? later() : removeEventListener('scroll', opScroll));
+    addEventListener('scroll', opScroll, { passive: true });
+    body.addEventListener('scroll', later, { passive: true });
+    wrap.addEventListener('click', bewaar, true);
+    bewaar();
+  })();
   return wrap;
 }
 
@@ -401,6 +453,21 @@ function viewExport() {
       h('div', { class: 'row' }, go, cancel)));
   }
 
+  /* automatische back-ups */
+  const kopie = h('section', { class: 'backups' });
+  api('/backups').then((b) => {
+    const dag = (d) => new Date(d + 'T12:00').toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' });
+    const mb = (n) => (n / 1e6).toLocaleString('nl-NL', { maximumFractionDigits: 1, minimumFractionDigits: 1 }) + ' MB';
+    kopie.replaceChildren(...[h('h2', null, 'Automatische back-ups'),
+      h('p', { class: 'muted' }, b.aan
+        ? 'Elke nacht, als er iets is gewijzigd. De laatste ' + b.bewaar + ' blijven bewaard. Terugzetten doe je met Importeren.'
+        : 'Automatische back-ups staan uit op de server.'),
+      b.fout && h('p', { class: 'error' }, 'De laatste back-up is mislukt: ' + b.fout),
+      b.bestanden.length ? h('ul', null, b.bestanden.map((f) => h('li', null,
+        h('a', { href: '/api/backups/' + f.naam, download: true }, dag(f.datum)), h('span', { class: 'muted' }, mb(f.bytes)))))
+        : b.aan && !b.fout && h('p', null, 'Er is nog geen back-up gemaakt.')].filter(Boolean));
+  }).catch(fail);
+
   app.replaceChildren(h('div', { class: 'page' },
     h('div', { class: 'title' }, h('h1', null, 'Export en import')),
     h('div', { class: 'cols' },
@@ -412,9 +479,80 @@ function viewExport() {
       h('section', null,
         h('h2', null, 'Importeren'),
         h('p', { class: 'muted', style: 'margin-bottom:20px' }, 'Kies een eerder gemaakte export. Je ziet eerst wat erin staat; daarna bevestig je.'),
-        pick, file, out))));
+        pick, file, out)),
+    kopie));
   update();
   counts();
+}
+
+/* ---------- automatisch opslaan ---------- */
+/* Elke wijziging staat ook in de browser tot de server hem heeft bevestigd; mislukt het opslaan,
+   dan staat je tekst er de volgende keer nog. */
+function autoOpslaan(r, sel, notes, status, naMedium) {
+  const key = 'concept-' + r.id, pad = '/releases/' + r.id;
+  let bewaard = { medium: r.medium, notes: r.notes };
+  let timer, bezig = null, dicht = false;
+  const nu = () => ({ medium: sel.value, notes: notes.value });
+  const gelijk = (a, b) => a.medium === b.medium && a.notes === b.notes;
+  const wis = () => { try { localStorage.removeItem(key); } catch { /* opslag uit */ } };
+  const body = (w) => ({ method: 'PATCH', body: JSON.stringify(w) });
+
+  async function sla() {
+    clearTimeout(timer);
+    if (bezig) return bezig; // de lopende ronde neemt latere wijzigingen zelf mee
+    bezig = (async () => {
+      try {
+        while (!dicht && !gelijk(nu(), bewaard)) {
+          const w = nu();
+          status.textContent = 'Opslaan…';
+          await api(pad, body(w));
+          bewaard = w;
+          if (gelijk(nu(), w)) wis();
+          status.textContent = 'Opgeslagen';
+        }
+      } catch (e) {
+        status.textContent = 'Nog niet opgeslagen. Je tekst blijft in deze browser bewaard.';
+        fail(e);
+      }
+      bezig = null;
+    })();
+    return bezig;
+  }
+  function gewijzigd(wacht) {
+    store.set(key, JSON.stringify({ ...nu(), basis: bewaard }));
+    clearTimeout(timer);
+    timer = setTimeout(sla, wacht);
+  }
+  const verlaat = () => {
+    if (dicht || gelijk(nu(), bewaard)) return;
+    // De pagina kan zo verdwijnen: keepalive laat het verzoek toch aankomen.
+    fetch('/api' + pad, { ...body(nu()), headers: { 'Content-Type': 'application/json' }, keepalive: true }).catch(() => {});
+  };
+  const verborgen = () => { if (document.hidden) verlaat(); };
+  const ander = () => {
+    sla();
+    removeEventListener('pagehide', verlaat);
+    document.removeEventListener('visibilitychange', verborgen);
+  };
+  return {
+    start() {
+      notes.addEventListener('input', () => gewijzigd(800));
+      notes.addEventListener('change', () => gewijzigd(0));
+      sel.addEventListener('change', () => { naMedium(); gewijzigd(0); });
+      addEventListener('pagehide', verlaat);
+      document.addEventListener('visibilitychange', verborgen);
+      addEventListener('hashchange', ander, { once: true });
+      let c = null;
+      try { c = JSON.parse(store.get(key)); } catch { /* onleesbaar */ }
+      if (!c || gelijk(c, bewaard)) return wis();
+      // Is de notitie intussen elders gewijzigd, dan blijven beide teksten staan.
+      notes.value = c.basis?.notes === r.notes || c.notes === r.notes ? c.notes : r.notes + '\n\n' + c.notes;
+      if (c.basis?.medium === r.medium && c.medium !== r.medium) { sel.value = c.medium; naMedium(); }
+      gewijzigd(0);
+    },
+    async stop() { clearTimeout(timer); await bezig; },
+    weg() { dicht = true; clearTimeout(timer); wis(); },
+  };
 }
 
 /* ---------- detail ---------- */
@@ -425,22 +563,34 @@ async function viewRelease(id) {
     r.tracks ||= []; // de server laat een lege lijst weg
     const sel = h('select', { id: 'medium' },
       MEDIA.map(([v, l]) => h('option', { value: v, selected: v === r.medium }, l)));
+    const status = h('p', { class: 'muted', role: 'status' });
     const notes = h('textarea', { id: 'notes', placeholder: 'Bijvoorbeeld staat, herkomst of plek in de kast' }, r.notes);
-    const save = h('button', { class: 'btn', type: 'button', onclick: async () => {
-      try { await api('/releases/' + id, { method: 'PATCH', body: JSON.stringify({ medium: sel.value, notes: notes.value }) }); toast('Opgeslagen'); }
-      catch (e) { fail(e); }
-    } }, 'Opslaan');
+    const opslag = autoOpslaan(r, sel, notes, status, () => { r.medium = sel.value; tekenKop(); });
     const del = h('button', { class: 'btn danger', type: 'button', onclick: async () => {
       if (!confirm('“' + r.title + '” uit je collectie verwijderen?')) return;
-      try { await api('/releases/' + id, { method: 'DELETE' }); toast('Verwijderd'); location.hash = '#/collectie'; }
+      try { await opslag.stop(); await api('/releases/' + id, { method: 'DELETE' }); opslag.weg(); toast('Verwijderd'); location.hash = '#/collectie'; }
       catch (e) { fail(e); }
     } }, 'Verwijderen');
+    const hoes = r.discogs_id && h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
+      hoes.disabled = true;
+      try {
+        r.cover = (await api('/releases/' + id + '/cover', { method: 'POST' })).cover;
+        const c = await colorOf(r);
+        if (location.hash === here) { setBand(c); tekenKop(); }
+        hoes.textContent = 'Hoes opnieuw ophalen';
+        toast('Hoes opgehaald');
+      } catch (e) { fail(e); }
+      hoes.disabled = false;
+    } }, r.cover ? 'Hoes opnieuw ophalen' : 'Hoes ophalen');
+    const kop = h('div', { class: 'featured detail' });
+    const tekenKop = () => kop.replaceChildren(sleeve(r), h('div', { class: 'info' }, heading(r)));
+    tekenKop();
     const c = await colorOf(r);
     if (location.hash !== here) return;
     setBand(c);
     const genres = [r.genres, r.styles].filter(Boolean).join(', ');
     app.replaceChildren(
-      h('section', { class: 'band' }, h('div', { class: 'featured detail' }, sleeve(r), h('div', { class: 'info' }, heading(r)))),
+      h('section', { class: 'band' }, kop),
       h('div', { class: 'page', style: 'padding-top:48px' }, h('div', { class: 'cols' },
         h('section', { class: 'wide stack' },
           h('h2', null, 'Nummers'),
@@ -449,11 +599,13 @@ async function viewRelease(id) {
           h('h2', null, 'Jouw exemplaar'),
           h('div', { class: 'field full' }, h('label', { for: 'medium' }, 'Medium'), sel),
           h('div', { class: 'field full' }, h('label', { for: 'notes' }, 'Notities'), notes),
-          h('div', { class: 'row' }, save, del),
+          status,
+          h('div', { class: 'row' }, hoes, del),
           h('div', { class: 'muted' },
             genres ? h('p', null, 'Genre: ' + genres) : null,
             r.barcode ? h('p', null, 'Barcode: ' + r.barcode) : null),
           r.discogs_id ? h('a', { href: 'https://www.discogs.com/release/' + r.discogs_id, target: '_blank', rel: 'noopener' }, 'Bekijk op Discogs') : null))));
+    opslag.start();
   } catch (e) {
     if (location.hash !== here) return;
     app.replaceChildren(h('div', { class: 'page' }, h('p', null, e.message), h('a', { href: '#/collectie' }, 'Terug naar de collectie')));
@@ -492,21 +644,31 @@ async function decodeFile(file) {
   finally { URL.revokeObjectURL(url); }
 }
 
-async function scanWithCamera() {
+/* `kop`: tekst boven het beeld. `negeer`: code van de vorige plaat, die vaak nog voor de camera ligt. */
+async function scanWithCamera(kop, negeer) {
   if (!window.isSecureContext || !navigator.mediaDevices) {
     throw new Error('De camera werkt alleen via HTTPS. Gebruik “Foto van barcode” of open de app via een https-adres.');
   }
   return new Promise(async (resolve, reject) => {
     const video = h('video', { playsinline: true, muted: true, autoplay: true });
-    let stop = () => {};
-    const done = (val, err) => { stop(); overlay.remove(); err ? reject(err) : resolve(val); };
+    let stop = () => {}, dicht = false;
+    const weg = () => done(null);
+    const done = (val, err) => {
+      if (dicht) return;
+      dicht = true;
+      stop(); overlay.remove(); removeEventListener('hashchange', weg);
+      err ? reject(err) : resolve(val);
+    };
+    addEventListener('hashchange', weg);
     const overlay = h('div', { class: 'scanner' },
-      h('p', null, 'Houd de barcode in beeld'), video,
-      h('button', { class: 'btn ghost', type: 'button', onclick: () => done(null) }, 'Annuleren'));
+      h('p', { role: 'status' }, kop || 'Houd de barcode in beeld'), video,
+      h('button', { class: 'btn ghost', type: 'button', onclick: weg }, kop ? 'Klaar' : 'Annuleren'));
     document.body.append(overlay);
     try {
       if ('BarcodeDetector' in window) {
         const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } } });
+        stop = () => stream.getTracks().forEach((t) => t.stop());
+        if (dicht) return stop(); // geannuleerd terwijl de camera nog startte
         video.srcObject = stream;
         await video.play();
         const det = new BarcodeDetector({ formats: FORMATS });
@@ -514,14 +676,16 @@ async function scanWithCamera() {
         stop = () => { on = false; stream.getTracks().forEach((t) => t.stop()); };
         const tick = async () => {
           if (!on) return;
-          try { const f = await det.detect(video); if (f.length) return done(f[0].rawValue); } catch { /* volgende frame */ }
+          try { const f = await det.detect(video); const c = f.find((x) => x.rawValue !== negeer); if (c) return done(c.rawValue); } catch { /* volgende frame */ }
           setTimeout(tick, 200);
         };
         tick();
       } else {
         const reader = await zxingReader();
+        if (dicht) return;
         stop = () => reader.reset();
-        reader.decodeFromVideoDevice(undefined, video, (res) => { if (res) done(res.getText()); });
+        await reader.decodeFromVideoDevice(undefined, video, (res) => { if (res && res.getText() !== negeer) done(res.getText()); });
+        if (dicht) reader.reset();
       }
     } catch (e) { done(null, e); }
   });
@@ -535,7 +699,11 @@ function viewAdd() {
     q: { label: 'Naam', ph: 'Artiest en titel', param: 'q' },
   };
   let mode = 'barcode';
-  let lastBarcode = '';
+  let lastBarcode = '', gescand = false;
+  const door = h('input', { type: 'checkbox', checked: store.get('doorscannen') === 'ja', onchange: () => store.set('doorscannen', door.checked ? 'ja' : 'nee') });
+  async function scan(kop, negeer) {
+    try { const c = await scanWithCamera(kop, negeer); if (c) { useBarcode(c); gescand = true; } } catch (e) { fail(e); }
+  }
   const input = h('input', { type: 'text', id: 'term', inputmode: 'search', autocomplete: 'off' });
   const term = h('label', { for: 'term' });
   const results = h('section', { class: 'wide hits', 'aria-live': 'polite' });
@@ -562,10 +730,9 @@ function viewAdd() {
       svg('', '0 0 220 80', '<path d="' + [[10, 4], [18, 2], [26, 7], [37, 3], [46, 2], [52, 8], [64, 3], [73, 5], [82, 2], [90, 3], [97, 7], [108, 2], [114, 4],
         [124, 8], [136, 2], [142, 3], [151, 6], [161, 2], [168, 4], [176, 8], [188, 2], [195, 3], [203, 6]].map(([x, w]) => `M${x} 8h${w}v64h-${w}z`).join('') + '"/>'),
       h('div', { class: 'row' },
-        h('button', { class: 'btn', type: 'button', onclick: async () => {
-          try { const c = await scanWithCamera(); if (c) useBarcode(c); } catch (e) { fail(e); }
-        } }, 'Scan met camera'),
+        h('button', { class: 'btn', type: 'button', onclick: () => scan() }, 'Scan met camera'),
         h('button', { class: 'btn ghost', type: 'button', onclick: () => photo.click() }, 'Foto van barcode')),
+      h('label', { class: 'check' }, door, 'Doorscannen na toevoegen'),
       photo);
   }
 
@@ -579,6 +746,7 @@ function viewAdd() {
     ev && ev.preventDefault();
     const v = input.value.trim();
     if (!v) return;
+    gescand = false;
     if (mode === 'barcode') lastBarcode = v;
     results.replaceChildren(h('p', { class: 'muted' }, 'Zoeken op Discogs…'));
     try {
@@ -596,21 +764,29 @@ function viewAdd() {
       acts.querySelectorAll('button').forEach((b) => (b.disabled = true));
       try {
         const r = await api('/releases', { method: 'POST', body: JSON.stringify({ discogs_id: hit.id, medium: m, barcode: mode === 'barcode' ? lastBarcode : '' }) });
-        toast('Toegevoegd: ' + r.title);
-        acts.replaceChildren(h('a', { class: 'btn small ghost', href: '#/release/' + r.id }, 'Bekijk in collectie'));
+        toast(r.hoes_mislukt ? r.title + ' is toegevoegd, maar de hoes kon niet worden opgehaald. Probeer het later opnieuw op de albumpagina.'
+          : 'Toegevoegd: ' + r.title, r.hoes_mislukt);
+        acts.replaceChildren(h('a', { class: 'btn small ghost', href: '#/release/' + r.id }, 'Bekijk in collectie'),
+          gescand && !door.checked ? h('button', { class: 'btn small', type: 'button', onclick: () => scan(null, lastBarcode) }, 'Volgende scannen') : '');
+        if (gescand && door.checked && acts.isConnected) scan('Toegevoegd: ' + r.title + '. Houd de volgende barcode in beeld.', lastBarcode);
       } catch (e) {
         fail(e);
         acts.querySelectorAll('button').forEach((b) => (b.disabled = false));
       }
     } }, label);
-    acts.append(addBtn('LP', 'LP'), addBtn('CD', 'CD'), addBtn('Digital', 'MP3'));
+    const zelfde = hit.in_kast.find((k) => k.zelfde), ander = hit.in_kast.filter((k) => !k.zelfde);
+    if (zelfde) acts.append(h('a', { class: 'btn small ghost', href: '#/release/' + zelfde.id }, 'Bekijk in collectie'));
+    else acts.append(addBtn('LP', 'LP'), addBtn('CD', 'CD'), addBtn('Digital', 'MP3'));
+    const soort = (k) => SHORT[k.medium] || k.medium;
+    const heb = zelfde ? h('span', { class: 'heb' }, 'In je kast (' + soort(zelfde) + ')')
+      : ander.length ? h('a', { class: 'heb', href: '#/release/' + ander[0].id }, 'Andere uitgave in je kast (' + [...new Set(ander.map(soort))].join(', ') + ')') : null;
     const thumb = hit.thumb
       ? h('img', { src: '/api/discogs/img?url=' + encodeURIComponent(hit.thumb), alt: '', loading: 'lazy', class: 'cover' })
       : h('div', { class: 'cover nocover' });
     return h('div', { class: 'hit' }, thumb,
       h('div', { class: 'what' }, h('b', null, hit.title),
         h('small', null, [hit.formats, hit.year, hit.country].filter(Boolean).join(', ')),
-        h('small', null, [hit.label, hit.catno].filter(Boolean).join(', '))),
+        h('small', null, [hit.label, hit.catno].filter(Boolean).join(', ')), heb),
       acts);
   }
 
@@ -645,7 +821,7 @@ function viewAdd() {
 
 /* ---------- router ---------- */
 function route() {
-  const path = location.hash.replace(/^#\/?/, '');
+  const path = location.hash.replace(/^#\/?/, '').split('?')[0];
   const [first, arg] = path.split('/');
   const key = first === 'release' || first === 'export' ? 'collectie' : first || 'home';
   document.querySelectorAll('nav a').forEach((a) => a.dataset.r === key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
@@ -658,4 +834,6 @@ function route() {
   else viewHome();
 }
 addEventListener('hashchange', route);
+// Opnieuw laden van de startpagina geeft weer een willekeurige plaat.
+if (/^#?\/?$/.test(location.hash)) onthoud({ plaat: null, lijst: null });
 route();

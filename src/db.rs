@@ -1,3 +1,4 @@
+use crate::zoek;
 use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -88,6 +89,7 @@ CREATE INDEX IF NOT EXISTS tracks_release ON tracks(release_id);
 
 pub fn setup(c: &Connection) -> rusqlite::Result<()> {
     c.execute_batch("PRAGMA foreign_keys = ON;")?;
+    zoek::registreer(c)?;
     c.execute_batch(SCHEMA)
 }
 
@@ -137,34 +139,76 @@ fn with_tracks(c: &Connection, mut rel: Release) -> rusqlite::Result<Release> {
     Ok(rel)
 }
 
+/// Volgorde in de collectie; onbekende waarden vallen terug op artiest.
+fn volgorde(sort: &str) -> &'static str {
+    match sort {
+        "nieuw" => "added_at DESC, id DESC",
+        "titel" => "title COLLATE NOCASE, artist COLLATE NOCASE, id",
+        "jaar" => "year IS NULL, year, artist COLLATE NOCASE, title COLLATE NOCASE, id",
+        "jaar-af" => "year IS NULL, year DESC, artist COLLATE NOCASE, title COLLATE NOCASE, id",
+        _ => "artist COLLATE NOCASE, year, title COLLATE NOCASE, id",
+    }
+}
+
 pub fn list(
     c: &Connection,
     q: &str,
     medium: &str,
+    sort: &str,
     limit: i64,
     offset: i64,
 ) -> rusqlite::Result<(Vec<Release>, i64)> {
-    const W: &str = "WHERE (:medium = '' OR medium = :medium) AND (:q = '' \
-        OR title LIKE :like OR artist LIKE :like OR label LIKE :like \
-        OR catno LIKE :like OR barcode LIKE :like \
-        OR EXISTS (SELECT 1 FROM tracks t WHERE t.release_id = releases.id AND t.title LIKE :like))";
-    let like = format!("%{q}%");
+    const W: &str = "WHERE (:medium = '' OR medium = :medium) AND (:q = '' OR past(:q, \
+        concat_ws(' ', artist, title, label, year, genres, styles, formats, country, notes, \
+          (SELECT group_concat(t.title || ' ' || t.artist, ' ') FROM tracks t WHERE t.release_id = releases.id)), \
+        catno, barcode))";
     let total: i64 = c.query_row(
         &format!("SELECT COUNT(*) FROM releases {W}"),
-        named_params! {":medium": medium, ":q": q, ":like": like},
+        named_params! {":medium": medium, ":q": q},
         |r| r.get(0),
     )?;
     let mut st = c.prepare(&format!(
-        "SELECT {COLS} FROM releases {W} \
-         ORDER BY artist COLLATE NOCASE, year, title COLLATE NOCASE LIMIT :limit OFFSET :offset"
+        "SELECT {COLS} FROM releases {W} ORDER BY {} LIMIT :limit OFFSET :offset",
+        volgorde(sort)
     ))?;
     let rows = st
-        .query_map(
-            named_params! {":medium": medium, ":q": q, ":like": like, ":limit": limit, ":offset": offset},
-            map,
-        )?
+        .query_map(named_params! {":medium": medium, ":q": q, ":limit": limit, ":offset": offset}, map)?
         .collect::<Result<Vec<_>, _>>()?;
     Ok((rows, total))
+}
+
+/// Een album dat je al hebt, gevonden bij een zoekresultaat van Discogs.
+#[derive(Serialize, Debug)]
+pub struct InKast {
+    pub id: i64,
+    pub medium: String,
+    /// Precies deze uitgave, of een andere uitgave van hetzelfde album.
+    pub zelfde: bool,
+}
+
+/// Zoekt bij elk resultaat (Discogs-nummer, "Artiest - Titel") welke uitgaven je al hebt; de exacte eerst.
+pub fn in_kast(c: &Connection, hits: &[(i64, String)]) -> rusqlite::Result<Vec<Vec<InKast>>> {
+    let namen: Vec<String> = hits.iter().map(|(_, t)| zoek::vouw(t)).collect();
+    let mut out: Vec<Vec<InKast>> = hits.iter().map(|_| vec![]).collect();
+    let mut st = c.prepare("SELECT id, discogs_id, artist, title, medium FROM releases ORDER BY id")?;
+    let mut rows = st.query([])?;
+    while let Some(r) = rows.next()? {
+        let (id, did): (i64, Option<i64>) = (r.get(0)?, r.get(1)?);
+        let (artist, title, medium): (String, String, String) = (r.get(2)?, r.get(3)?, r.get(4)?);
+        let naam = zoek::vouw(&format!("{artist} - {title}"));
+        for (i, (hit, _)) in hits.iter().enumerate() {
+            let zelfde = did == Some(*hit);
+            if zelfde || naam == namen[i] {
+                out[i].push(InKast { id, medium: medium.clone(), zelfde });
+            }
+        }
+    }
+    out.iter_mut().for_each(|v| v.sort_by_key(|k| !k.zelfde));
+    Ok(out)
+}
+
+pub fn set_cover(c: &Connection, id: i64, cover: &str) -> rusqlite::Result<usize> {
+    c.execute("UPDATE releases SET cover = ?2 WHERE id = ?1", params![id, cover])
 }
 
 pub fn get(c: &Connection, id: i64) -> rusqlite::Result<Option<Release>> {

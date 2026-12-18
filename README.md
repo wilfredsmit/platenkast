@@ -16,8 +16,19 @@ met een ingebouwde, responsieve webfrontend. Geen muziekbestanden, alleen metada
    Opnieuw draaien = updaten.
 
 Het token staat in `/etc/platenkast.env`; na wijzigen: `systemctl restart platenkast`.
-Data (database + hoezen) staat in `/var/lib/platenkast`. Back-up = die map kopiëren,
-of een export maken (zie hieronder).
+Data (database + hoezen) staat in `/var/lib/platenkast`.
+
+## Back-up
+
+Elke nacht na 03:00 maakt Platenkast zelf een volledige export in `/var/lib/platenkast/backups`, maar alleen als er iets
+is gewijzigd. De laatste vijf blijven bewaard; een gemiste nacht wordt ingehaald zodra de app weer draait. Je vindt en
+downloadt ze onder *Export en import*; terugzetten gaat via *Importeren*.
+
+Deze back-ups staan op dezelfde schijf als de collectie. Neem de container daarom ook mee in de back-up van Proxmox,
+of laat `BACKUP_DIR` naar een andere schijf wijzen. Die map moet schrijfbaar zijn voor de gebruiker `platenkast` en in
+`ReadWritePaths` van de systemd-service staan.
+
+Kopieer `/var/lib/platenkast` niet terwijl de app draait: de database kan dan onvolledig zijn. Stop eerst de service.
 
 ## Camera en HTTPS
 
@@ -44,6 +55,8 @@ bestanden staan in `DATA_DIR/tmp`; houd daar ruimte vrij ter grootte van de expo
 | `DISCOGS_TOKEN` | – | verplicht voor zoeken/toevoegen |
 | `BIND` | `0.0.0.0:8080` | luisteradres |
 | `DATA_DIR` | `./data` | database en hoezen |
+| `BACKUP_KEEP` | `5` | aantal automatische back-ups; `0` zet ze uit |
+| `BACKUP_DIR` | `DATA_DIR/backups` | map voor automatische back-ups |
 | `DISCOGS_API_URL` | `https://api.discogs.com` | alleen voor tests |
 
 ## Ontwikkelen
@@ -59,6 +72,6 @@ Er is geen authenticatie: draai de app alleen op je eigen netwerk of zet er een 
 
 ## API
 
-`GET /api/random` · `GET /api/releases?q=&medium=&limit=&offset=` · `GET|PATCH|DELETE /api/releases/{id}` ·
-`POST /api/releases {discogs_id, medium, barcode?, notes?}` · `GET /api/discogs/search?barcode=|catno=|q=` ·
-`GET /api/export?media=CD,LP` · `POST /api/import` (zip als body) · `POST /api/import/{id} {overschrijven}` · `DELETE /api/import/{id}`
+`GET /api/random` · `GET /api/releases?q=&medium=&sort=&limit=&offset=` (`sort`: `titel`, `nieuw`, `jaar`, `jaar-af`; standaard op artiest) · `GET|PATCH|DELETE /api/releases/{id}` ·
+`POST /api/releases {discogs_id, medium, barcode?, notes?}` · `POST /api/releases/{id}/cover` (hoes opnieuw ophalen) · `GET /api/discogs/search?barcode=|catno=|q=` ·
+`GET /api/backups` · `GET /api/backups/{naam}` · `GET /api/export?media=CD,LP` · `POST /api/import` (zip als body) · `POST /api/import/{id} {overschrijven}` · `DELETE /api/import/{id}`

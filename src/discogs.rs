@@ -1,4 +1,4 @@
-use crate::db::{NewRelease, Track};
+use crate::db::{InKast, NewRelease, Track};
 use crate::AppError;
 use reqwest::header::AUTHORIZATION;
 use serde::Serialize;
@@ -17,6 +17,8 @@ pub struct Hit {
     pub label: String,
     pub country: String,
     pub catno: String,
+    /// Uitgaven van dit album die al in de collectie staan.
+    pub in_kast: Vec<InKast>,
 }
 
 pub struct Discogs {
@@ -49,6 +51,13 @@ fn clean(name: &str) -> String {
         }
     }
     n.to_string()
+}
+
+/// Titel uit de zoekresultaten ("Band (2)* - Album") zonder de toevoegingen van Discogs.
+pub fn clean_hit(title: &str) -> String {
+    let Some((namen, album)) = title.split_once(" - ") else { return title.to_string() };
+    let namen: Vec<String> = namen.split(", ").map(|n| clean(n.trim_end_matches('*'))).collect();
+    format!("{} - {album}", namen.join(", "))
 }
 
 fn artists(v: &Value) -> String {
@@ -219,6 +228,7 @@ impl Discogs {
                     label: join_strs(&r["label"], ", "),
                     country: s(r, "country"),
                     catno: s(r, "catno"),
+                    in_kast: vec![],
                 })
             })
             .collect())
@@ -292,15 +302,51 @@ mod tests {
         let id = db::insert(&mut c, &n).unwrap();
         assert!(db::find_by_discogs(&c, 42).unwrap().is_some());
         assert_eq!(db::get(&c, id).unwrap().unwrap().tracks.len(), 3);
-        assert_eq!(db::list(&c, "deel twee", "", 10, 0).unwrap().1, 1);
-        assert_eq!(db::list(&c, "", "CD", 10, 0).unwrap().1, 0);
-        assert_eq!(db::list(&c, "", "", 10, 0).unwrap().1, 1);
+        assert_eq!(db::list(&c, "deel twee", "", "", 10, 0).unwrap().1, 1);
+        assert_eq!(db::list(&c, "", "CD", "", 10, 0).unwrap().1, 0);
+        assert_eq!(db::list(&c, "", "", "", 10, 0).unwrap().1, 1);
         assert!(db::random(&c).unwrap().is_some());
         db::update(&c, id, Some("CD"), None).unwrap();
-        assert_eq!(db::list(&c, "", "CD", 10, 0).unwrap().1, 1);
+        assert_eq!(db::list(&c, "", "CD", "", 10, 0).unwrap().1, 1);
         assert!(db::delete(&c, id).unwrap().is_some());
         let tracks: i64 = c.query_row("SELECT COUNT(*) FROM tracks", [], |r| r.get(0)).unwrap();
         assert_eq!(tracks, 0);
+    }
+
+    #[test]
+    fn zoeken_en_sorteren() {
+        let mut c = rusqlite::Connection::open_in_memory().unwrap();
+        db::setup(&c).unwrap();
+        for (id, artist, title, year) in
+            [(1, "Björk", "Homogenic", Some(1997)), (2, "The Beatles", "Abbey Road", Some(1969)), (3, "Abc", "Zonder jaar", None)]
+        {
+            let n = NewRelease {
+                discogs_id: id, artist: artist.into(), title: title.into(), year,
+                genres: if id == 1 { "Electronic".into() } else { String::new() },
+                notes: if id == 2 { "Kast boven".into() } else { String::new() },
+                ..Default::default()
+            };
+            db::insert(&mut c, &n).unwrap();
+        }
+        let ids = |q: &str, sort: &str| -> Vec<i64> {
+            db::list(&c, q, "", sort, 10, 0).unwrap().0.iter().map(|r| r.discogs_id.unwrap()).collect()
+        };
+        assert_eq!(ids("BJÖRK", ""), [1]);
+        assert_eq!(ids("bjork electronic", ""), [1]);
+        assert_eq!(ids("beatles abbey road", ""), [2]);
+        assert_eq!(ids("kast boven 1969", ""), [2]);
+        assert!(ids("%", "").is_empty());
+        assert_eq!(ids("", ""), [3, 1, 2]);
+        assert_eq!(ids("", "nieuw"), [3, 2, 1]);
+        assert_eq!(ids("", "titel"), [2, 1, 3]);
+        assert_eq!(ids("", "jaar"), [2, 1, 3]);
+        assert_eq!(ids("", "jaar-af"), [1, 2, 3]);
+
+        let k = db::in_kast(&c, &[(1, "x".into()), (99, clean_hit("Beatles, The (2) - ?")), (99, clean_hit("The Beatles* - Abbey Road")), (5, "Abc".into())]).unwrap();
+        assert!(k[0].len() == 1 && k[0][0].zelfde);
+        assert!(k[1].is_empty() && k[3].is_empty());
+        assert!(k[2].len() == 1 && !k[2][0].zelfde);
+        assert_eq!(clean_hit("Band (2), Gast* - Album (3)"), "Band, Gast - Album (3)");
     }
 
     #[test]
