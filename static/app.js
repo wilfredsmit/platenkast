@@ -221,7 +221,7 @@ async function viewHome() {
       setBand(c);
       const more = r.tracks.length > 8;
       box.replaceChildren(h('div', { class: 'featured' }, sleeve(r),
-        h('div', { class: 'info' }, heading(r),
+        h('div', { class: 'info' }, h('p', { class: 'uitgelicht' }, 'Uitgelicht'), heading(r),
           r.tracks.length ? tracklist(r.tracks.slice(0, 8)) : null,
           h('div', { class: 'row' },
             h('a', { class: 'btn', href: '#/release/' + r.id }, more ? 'Bekijk alle ' + r.tracks.length + ' nummers' : 'Bekijk album'),
