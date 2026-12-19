@@ -1,5 +1,7 @@
 # Platenkast
 
+[![Controle](https://github.com/wilfredsmit/platenkast/actions/workflows/controle.yml/badge.svg)](https://github.com/wilfredsmit/platenkast/actions/workflows/controle.yml)
+
 Metadata van je CD's, LP's en MP3-uitgaven, opgehaald van Discogs. Eén Rust-binary (axum + SQLite)
 met een ingebouwde, responsieve webfrontend. Geen muziekbestanden, alleen metadata en hoezen.
 
@@ -45,6 +47,9 @@ eigen server en de app is niet in een andere pagina in te sluiten. Zet HSTS zo n
 
     cargo run          # DISCOGS_TOKEN=... DATA_DIR=./data
     cargo test
+
+GitHub bouwt en test elke push in een schone Debian 13 en zoekt elke week naar bekende beveiligingsproblemen in de
+gebruikte bibliotheken. Wacht met een release tot *Controle* groen is.
 
 Rust 1.97 of nieuwer is nodig. `rust-toolchain.toml` legt de versie vast waarmee wordt gebouwd: rustup en de
 installatiescripts halen die zelf op. Debian 13 heeft alleen Rust 1.85, dus het pakket `cargo` is niet genoeg.

@@ -1,0 +1,59 @@
+# Bouwt en test elke push in een schone Debian 13, net als een echte installatie.
+name: Controle
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: controle-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  controle:
+    name: Bouwen en testen
+    runs-on: ubuntu-latest
+    container: debian:13
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      DEBIAN_FRONTEND: noninteractive
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Tag en versie in Cargo.toml zijn gelijk
+        if: github.ref_type == 'tag'
+        run: |
+          versie="v$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)"
+          [ "$GITHUB_REF_NAME" = "$versie" ] || { echo "::error::tag is $GITHUB_REF_NAME, maar Cargo.toml zegt $versie"; exit 1; }
+
+      - name: Benodigdheden
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl rustup shellcheck nodejs
+          rustup toolchain install --profile minimal -c clippy "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+
+      - name: Scripts
+        run: |
+          shellcheck -x deploy/*.sh
+          for f in ct/*.sh install/*.sh; do bash -n "$f"; done
+          for f in static/app.js static/thema.js; do node --check "$f"; done
+
+      - name: Codecontrole
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked
+
+      - name: Bouwen zoals in de container
+        run: cargo build --release --locked

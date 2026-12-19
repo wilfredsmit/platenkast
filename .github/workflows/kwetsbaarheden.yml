@@ -1,0 +1,26 @@
+# Zoekt elke week bekende beveiligingsproblemen in de gebruikte bibliotheken, en bij elke wijziging daarvan.
+name: Kwetsbaarheden
+
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  push:
+    branches: [main]
+    paths: [Cargo.lock, .github/workflows/kwetsbaarheden.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: cargo audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install --profile minimal "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit
