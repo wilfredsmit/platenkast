@@ -19,6 +19,11 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 
+const API = '/api/v1';
+/* Elke wijziging heeft deze header nodig; een andere site kan hem niet meesturen. */
+const EIGEN = { 'X-Platenkast': '1' };
+const JSON_KOP = { ...EIGEN, 'Content-Type': 'application/json' };
+
 /* Statusregel onderaan: alleen zichtbaar zolang de server of de database een storing heeft. */
 const ONBEREIKBAAR = 'Platenkast is niet bereikbaar. Controleer je verbinding en of de server draait.';
 let controle = null;
@@ -41,18 +46,19 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) cont
 async function api(path, opts = {}) {
   let r;
   try {
-    r = await fetch('/api' + path, {
-      ...opts,
-      headers: typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : undefined,
-    });
+    r = await fetch(API + path, { ...opts, headers: typeof opts.body === 'string' ? JSON_KOP : EIGEN });
   } catch {
     controleer();
     throw new Error(ONBEREIKBAAR);
   }
   if (!r.ok) {
     if (r.status >= 500) controleer();
-    let msg = 'De server gaf fout ' + r.status;
-    try { msg = (await r.json()).error || msg; } catch { /* geen JSON, bijvoorbeeld van een proxy */ }
+    let msg = 'De server gaf fout ' + r.status, code;
+    try { ({ error: msg = msg, code } = await r.json()); } catch { /* geen JSON, bijvoorbeeld van een proxy */ }
+    if (code === 'niet_ingelogd') {
+      viewLogin(true);
+      return new Promise(() => {}); // het scherm eronder is weg; na het inloggen wordt de pagina opnieuw geladen
+    }
     throw new Error(msg);
   }
   return r.status === 204 ? null : r.json();
@@ -452,7 +458,7 @@ function viewExport() {
   });
   function update() {
     const sel = boxes.filter((b) => b.cb.checked).map((b) => b.v);
-    if (sel.length) link.setAttribute('href', '/api/export?media=' + sel.join(','));
+    if (sel.length) link.setAttribute('href', API + '/export?media=' + sel.join(','));
     else link.removeAttribute('href');
     link.setAttribute('aria-disabled', String(!sel.length));
   }
@@ -530,7 +536,7 @@ function viewExport() {
         : 'Automatische back-ups staan uit op de server.'),
       b.fout && h('p', { class: 'error' }, 'De laatste back-up is mislukt: ' + b.fout),
       b.bestanden.length ? h('ul', null, b.bestanden.map((f) => h('li', null,
-        h('a', { href: '/api/backups/' + f.naam, download: true }, dag(f.datum)), h('span', { class: 'muted' }, mb(f.bytes)))))
+        h('a', { href: API + '/backups/' + f.naam, download: true }, dag(f.datum)), h('span', { class: 'muted' }, mb(f.bytes)))))
         : b.aan && !b.fout && h('p', null, 'Er is nog geen back-up gemaakt.')].filter(Boolean));
   }).catch(fail);
 
@@ -592,7 +598,7 @@ function autoOpslaan(r, sel, notes, status, naMedium) {
   const verlaat = () => {
     if (dicht || gelijk(nu(), bewaard)) return;
     // De pagina kan zo verdwijnen: keepalive laat het verzoek toch aankomen.
-    fetch('/api' + pad, { ...body(nu()), headers: { 'Content-Type': 'application/json' }, keepalive: true }).catch(() => {});
+    fetch(API + pad, { ...body(nu()), headers: JSON_KOP, keepalive: true }).catch(() => {});
   };
   const verborgen = () => { if (document.hidden) verlaat(); };
   const ander = () => {
@@ -847,7 +853,7 @@ function viewAdd() {
     const heb = zelfde ? h('span', { class: 'heb' }, 'In je kast (' + soort(zelfde) + ')')
       : ander.length ? h('a', { class: 'heb', href: '#/release/' + ander[0].id }, 'Andere uitgave in je kast (' + [...new Set(ander.map(soort))].join(', ') + ')') : null;
     const thumb = hit.thumb
-      ? h('img', { src: '/api/discogs/img?url=' + encodeURIComponent(hit.thumb), alt: '', loading: 'lazy', class: 'cover' })
+      ? h('img', { src: API + '/discogs/img?url=' + encodeURIComponent(hit.thumb), alt: '', loading: 'lazy', class: 'cover' })
       : h('div', { class: 'cover nocover' });
     return h('div', { class: 'hit' }, thumb,
       h('div', { class: 'what' }, h('b', null, hit.title),
@@ -872,6 +878,85 @@ function viewAdd() {
   if (matchMedia('(pointer: fine)').matches) input.focus();
 }
 
+/* ---------- login en beveiliging ---------- */
+const MIN_TEKENS = 10;
+const geheim = (id, label, autocomplete) => {
+  const input = h('input', { type: 'password', id, autocomplete, required: true });
+  return { input, el: h('div', { class: 'field full' }, h('label', { for: id }, label), input) };
+};
+/* Wachtwoordmanagers bewaren alleen iets bij een gebruikersnaam. */
+const naamveld = () => h('input', { type: 'text', name: 'username', autocomplete: 'username', value: 'platenkast', hidden: true });
+
+/* Formulier met een knop en een foutregel; `doe` gooit een fout met een leesbare melding. */
+function formulier(knop, velden, doe) {
+  const fout = h('p', { class: 'error', role: 'alert' });
+  const go = h('button', { class: 'btn', type: 'submit' }, knop);
+  return h('form', { class: 'stack slot', onsubmit: async (ev) => {
+    ev.preventDefault();
+    fout.textContent = '';
+    go.disabled = true;
+    try { await doe(); } catch (e) { fout.textContent = e.message; }
+    go.disabled = false;
+  } }, naamveld(), velden.map((v) => v.el), fout, go);
+}
+function gelijk(a, b) {
+  if ([...a].length < MIN_TEKENS) throw new Error('Kies een wachtwoord van minstens ' + MIN_TEKENS + ' tekens.');
+  if (a !== b) throw new Error('De twee wachtwoorden zijn niet gelijk.');
+}
+
+/* Zolang `gesloten` aan staat, verandert de router niets. Na het inloggen laadt de pagina opnieuw, op dezelfde plek. */
+let gesloten = false;
+function sluit(titel, uitleg, form) {
+  gesloten = true;
+  document.body.classList.add('gesloten');
+  document.querySelector('.scanner')?.remove();
+  setBand(null);
+  app.replaceChildren(h('div', { class: 'page' },
+    h('div', { class: 'title' }, h('h1', null, titel), h('p', { class: 'muted' }, uitleg)), form));
+  scrollTo(0, 0);
+  form.querySelector('input:not([hidden])').focus();
+}
+function viewLogin(verlopen) {
+  if (gesloten) return;
+  const w = geheim('wachtwoord', 'Wachtwoord', 'current-password');
+  sluit('Inloggen', verlopen ? 'Je bent uitgelogd. Log opnieuw in om verder te gaan.' : 'Vul het wachtwoord van je platenkast in.',
+    formulier('Inloggen', [w], async () => {
+      await api('/login', { method: 'POST', body: JSON.stringify({ wachtwoord: w.input.value }) });
+      location.reload();
+    }));
+}
+function viewInstellen() {
+  const a = geheim('nieuw', 'Wachtwoord', 'new-password'), b = geheim('nogmaals', 'Nog een keer', 'new-password');
+  sluit('Kies een wachtwoord', 'Hiermee scherm je je collectie af. Je hebt het op elk apparaat één keer nodig. Gebruik minstens ' + MIN_TEKENS + ' tekens.',
+    formulier('Wachtwoord instellen', [a, b], async () => {
+      gelijk(a.input.value, b.input.value);
+      await api('/wachtwoord', { method: 'POST', body: JSON.stringify({ wachtwoord: a.input.value }) });
+      location.reload();
+    }));
+}
+function viewBeveiliging() {
+  const oud = geheim('huidig', 'Huidig wachtwoord', 'current-password');
+  const a = geheim('nieuw', 'Nieuw wachtwoord', 'new-password'), b = geheim('nogmaals', 'Nog een keer', 'new-password');
+  const form = formulier('Wachtwoord wijzigen', [oud, a, b], async () => {
+    gelijk(a.input.value, b.input.value);
+    await api('/wachtwoord', { method: 'PUT', body: JSON.stringify({ huidig: oud.input.value, nieuw: a.input.value }) });
+    form.reset();
+    toast('Wachtwoord gewijzigd');
+  });
+  app.replaceChildren(h('div', { class: 'page' },
+    h('div', { class: 'title' }, h('h1', null, 'Beveiliging')),
+    h('div', { class: 'cols' },
+      h('section', { class: 'stack' },
+        h('h2', null, 'Wachtwoord wijzigen'),
+        h('p', { class: 'muted' }, 'Minstens ' + MIN_TEKENS + ' tekens. Andere apparaten worden uitgelogd.'), form),
+      h('section', { class: 'stack' },
+        h('h2', null, 'Dit apparaat'),
+        h('p', { class: 'muted' }, 'Je blijft ingelogd tot 90 dagen na je laatste bezoek.'),
+        h('button', { class: 'btn ghost', type: 'button', onclick: async () => {
+          try { await api('/login', { method: 'DELETE' }); location.reload(); } catch (e) { fail(e); }
+        } }, 'Uitloggen')))));
+}
+
 /* ---------- menu ---------- */
 {
   const knop = document.querySelector('.menu');
@@ -887,20 +972,33 @@ function viewAdd() {
 
 /* ---------- router ---------- */
 function route() {
+  if (gesloten) return;
   const path = location.hash.replace(/^#\/?/, '').split('?')[0];
   const [first, arg] = path.split('/');
-  const key = first === 'release' || first === 'export' ? 'collectie' : first || 'home';
+  const key = first === 'release' || first === 'export' || first === 'beveiliging' ? 'collectie' : first || 'home';
   document.querySelectorAll('nav a').forEach((a) => a.dataset.r === key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   window.scrollTo(0, 0);
   if (first && first !== 'release') setBand(null);
   if (first === 'collectie') viewCollection();
   else if (first === 'toevoegen') viewAdd();
   else if (first === 'export') viewExport();
+  else if (first === 'beveiliging') viewBeveiliging();
   else if (first === 'release' && arg) viewRelease(arg);
   else viewHome();
 }
 addEventListener('hashchange', route);
 // Opnieuw laden van de startpagina geeft weer een willekeurige plaat.
 if (/^#?\/?$/.test(location.hash)) onthoud({ plaat: null, lijst: null });
-route();
 controleer();
+async function begin() {
+  try {
+    const s = await api('/login');
+    if (!s.ingesteld) viewInstellen();
+    else if (!s.ingelogd) viewLogin();
+    else route();
+  } catch (e) {
+    app.replaceChildren(h('div', { class: 'page' }, h('p', null, e.message),
+      h('button', { class: 'btn ghost', type: 'button', onclick: begin }, 'Opnieuw proberen')));
+  }
+}
+begin();

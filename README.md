@@ -18,6 +18,21 @@ met een ingebouwde, responsieve webfrontend. Geen muziekbestanden, alleen metada
 Het token staat in `/etc/platenkast.env`; na wijzigen: `systemctl restart platenkast`.
 Data (database + hoezen) staat in `/var/lib/platenkast`.
 
+## Wachtwoord
+
+Bij het eerste bezoek kies je een wachtwoord. Doe dat direct na de installatie of de update naar 0.9.0: wie de app als
+eerste opent, kiest het. Daarna blijft elk apparaat ingelogd tot 90 dagen na het laatste bezoek. Wijzigen en uitloggen
+gaat via *Beveiliging*, onderaan elke pagina.
+
+Vergeten? Stel in de container een nieuw wachtwoord in. Je collectie blijft staan en alle apparaten worden uitgelogd:
+
+    runuser -u platenkast -- env DATA_DIR=/var/lib/platenkast platenkast wachtwoord
+
+Log bij voorkeur in via HTTPS; over gewoon `http://` gaat het wachtwoord onversleuteld over je netwerk. Laat je reverse
+proxy de header `X-Forwarded-Proto` meesturen (in nginx: `proxy_set_header X-Forwarded-Proto $scheme;`), dan is de
+cookie alleen via HTTPS te gebruiken. Laat de proxy de hoezen niet zelf bewaren (in Nginx Proxy Manager: *Cache Assets*
+uit), anders kan die ze ook zonder login tonen.
+
 ## Back-up
 
 Elke nacht na 03:00 maakt Platenkast zelf een volledige export in `/var/lib/platenkast/backups`, maar alleen als er iets
@@ -37,7 +52,7 @@ back-ups, zoals `platenkast-voor-migratie-0-naar-1.db`. Lukt die kopie of de mig
 hij was en start de app niet; de reden staat in het logboek. Deze kopieën worden niet automatisch opgeruimd.
 
 Een oudere Platenkast weigert te starten met een database die door een nieuwere versie is bijgewerkt. (Versie 0.7.1 en
-ouder controleren dit nog niet, maar werken wel met databaseversie 1.) Zo zet je de kopie terug; wat je na de migratie
+ouder controleren dit nog niet.) Zo zet je de kopie terug; wat je na de migratie
 hebt toegevoegd of gewijzigd, raak je daarmee kwijt:
 
     systemctl stop platenkast
@@ -86,6 +101,9 @@ bestanden staan in `DATA_DIR/tmp`; houd daar ruimte vrij ter grootte van de expo
 
 ## Beveiliging
 
+Alles behalve het inlogscherm en de health-check vraagt om een login. Het wachtwoord staat alleen als hash (Argon2id) in
+de database en zit niet in een export. Na vijf foute pogingen loopt de wachttijd op tot een minuut.
+
 De app stuurt zelf beveiligingskoppen mee, waaronder een Content-Security-Policy: scripts en stijl komen alleen van de
 eigen server en de app is niet in een andere pagina in te sluiten. Zet HSTS zo nodig in je reverse proxy.
 
@@ -102,12 +120,7 @@ Pas een uitgebrachte migratie nooit meer aan.
 Onderaan elke pagina kies je tussen *Automatisch* (volgt je apparaat), *Licht* en *Donker*; de keuze geldt per browser.
 Het versienummer onderaan elke pagina komt bij het bouwen uit `version` in `Cargo.toml`.
 Het lettertype Familjen Grotesk is ingebouwd (SIL Open Font License, zie `static/fonts/OFL.txt`).
-Er is geen authenticatie: draai de app alleen op je eigen netwerk of zet er een proxy met login voor.
 
 ## API
 
-`GET /api/health` · `GET /api/random` · `GET /api/releases?q=&medium=&sort=&limit=&offset=` (`sort`: `titel`, `nieuw`, `jaar`, `jaar-af`; standaard op artiest) · `GET|PATCH|DELETE /api/releases/{id}` ·
-`POST /api/releases {discogs_id, medium, barcode?, notes?}` · `POST /api/releases/{id}/cover` (hoes opnieuw ophalen) · `GET /api/discogs/search?barcode=|catno=|q=` ·
-`GET /api/backups` · `GET /api/backups/{naam}` · `GET /api/export?media=CD,LP` · `POST /api/import` (zip als body) · `POST /api/import/{id} {overschrijven}` · `DELETE /api/import/{id}`
-
-Fouten zijn altijd JSON: `{"error": "leesbare melding", "code": "niet_gevonden"}`, bij een interne fout (500) met een `foutnummer`.
+Zie [docs/API.md](docs/API.md). De volledige OpenAPI-beschrijving staat na het inloggen op `/api/v1/openapi.json`.

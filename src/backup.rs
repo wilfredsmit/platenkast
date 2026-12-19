@@ -1,10 +1,11 @@
 //! Export en import van de collectie als zip: `collectie.json` plus de map `hoezen/`.
 //!
-//! Importeren gaat in twee stappen: eerst uploaden en controleren (`/api/import`), daarna pas
-//! bevestigen (`/api/import/{id}`). Tot de databasetransactie slaagt blijft de collectie ongewijzigd.
+//! Importeren gaat in twee stappen: eerst uploaden en controleren (`/api/v1/import`), daarna pas
+//! bevestigen (`/api/v1/import/{id}`). Tot de databasetransactie slaagt blijft de collectie ongewijzigd.
 
 use crate::{
     db::{self, Release},
+    fout::Fout,
     AppError, AppState, Res, MEDIA,
 };
 use axum::{
@@ -67,7 +68,7 @@ struct ManifestIn {
     albums: Vec<Release>,
 }
 
-#[derive(Serialize, Default, Debug, PartialEq)]
+#[derive(Serialize, Default, Debug, PartialEq, utoipa::ToSchema)]
 pub struct Preview {
     pub totaal: usize,
     pub nieuw: usize,
@@ -77,7 +78,7 @@ pub struct Preview {
     pub per_medium: HashMap<String, usize>,
 }
 
-#[derive(Serialize, Default, Debug, PartialEq)]
+#[derive(Serialize, Default, Debug, PartialEq, utoipa::ToSchema)]
 pub struct Outcome {
     pub toegevoegd: usize,
     pub overschreven: usize,
@@ -141,13 +142,15 @@ pub fn export(db: &Mutex<Connection>, covers: &FsPath, tmp: &FsPath, media: &[St
     Ok((file, now.chars().take(10).collect()))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 pub struct ExportQ {
     #[serde(default)]
     media: String,
 }
 
-/// `GET /api/export?media=CD,LP` – zonder `media` gaat alles mee.
+/// De collectie als zip downloaden.
+#[utoipa::path(get, path = "/api/v1/export", tag = "back-up", params(ExportQ), responses((status = 200, description = "Zip met `collectie.json` en `hoezen/`", content_type = "application/zip"), (status = 400, body = Fout, description = "Ongeldige invoer"), (status = 404, body = Fout, description = "Niet gevonden")))]
 pub async fn api_export(State(s): State<AppState>, Query(q): Query<ExportQ>) -> Res<Response> {
     let media: Vec<String> = q.media.split(',').map(str::trim).filter(|m| !m.is_empty()).map(String::from).collect();
     if let Some(m) = media.iter().find(|m| !MEDIA.contains(&m.as_str())) {
@@ -363,14 +366,15 @@ fn apply(db: &Mutex<Connection>, covers: &FsPath, path: &FsPath, overwrite: bool
     Ok(out)
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct Uploaded {
     id: String,
     #[serde(flatten)]
     preview: Preview,
 }
 
-/// `POST /api/import` met de zip als body: controleert het bestand en geeft een overzicht.
+/// Stap 1 van importeren: uploaden en controleren. Er wordt nog niets gewijzigd.
+#[utoipa::path(post, path = "/api/v1/import", tag = "back-up", request_body(content_type = "application/zip", description = "Een eerder gemaakte export, maximaal 4 GB"), responses((status = 200, body = Uploaded, description = "Gelukt"), (status = 400, body = Fout, description = "Ongeldige invoer"), (status = 413, body = Fout, description = "Te groot")))]
 pub async fn api_upload(State(s): State<AppState>, body: Body) -> Res<Json<Uploaded>> {
     s.pending.lock().unwrap().retain(|_, (t, _)| t.elapsed() < PENDING_TTL);
 
@@ -396,7 +400,7 @@ pub async fn api_upload(State(s): State<AppState>, body: Body) -> Res<Json<Uploa
     Ok(Json(Uploaded { id, preview }))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 pub struct ApplyReq {
     #[serde(default)]
     overschrijven: bool,
@@ -411,7 +415,8 @@ fn take(s: &AppState, id: &str) -> Res<NamedTempFile> {
         .ok_or_else(|| AppError::new(404, "Deze import is verlopen; kies het bestand opnieuw"))
 }
 
-/// `POST /api/import/{id}` voert een gecontroleerde import uit.
+/// Stap 2 van importeren: een gecontroleerde upload verwerken.
+#[utoipa::path(post, path = "/api/v1/import/{id}", tag = "back-up", params(("id" = String, Path)), request_body = ApplyReq, responses((status = 200, body = Outcome, description = "Gelukt"), (status = 400, body = Fout, description = "Ongeldige invoer"), (status = 404, body = Fout, description = "Niet gevonden")))]
 pub async fn api_apply(
     State(s): State<AppState>,
     Path(id): Path<String>,
@@ -424,7 +429,8 @@ pub async fn api_apply(
     Ok(Json(out))
 }
 
-/// `DELETE /api/import/{id}` gooit een upload weg zonder iets te importeren.
+/// Een upload weggooien zonder te importeren.
+#[utoipa::path(delete, path = "/api/v1/import/{id}", tag = "back-up", params(("id" = String, Path)), responses((status = 204, description = "Weggegooid"), (status = 404, body = Fout, description = "Niet gevonden")))]
 pub async fn api_cancel(State(s): State<AppState>, Path(id): Path<String>) -> Res<StatusCode> {
     take(&s, &id)?;
     Ok(StatusCode::NO_CONTENT)

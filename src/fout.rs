@@ -7,17 +7,31 @@ use axum::{
     extract::Request,
     http::{
         header::{CONTENT_LENGTH, CONTENT_TYPE},
-        HeaderValue, StatusCode,
+        StatusCode,
     },
     middleware::Next,
     response::{IntoResponse, Response},
     Json,
 };
-use serde_json::json;
+use serde::Serialize;
+use utoipa::ToSchema;
 use std::{
     sync::atomic::{AtomicU32, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
+
+/// Elke fout van de API heeft deze vorm.
+#[derive(Serialize, ToSchema)]
+pub struct Fout {
+    /// Leesbare melding.
+    error: String,
+    /// Vast kenmerk, bijvoorbeeld `niet_gevonden`.
+    #[schema(value_type = String)]
+    code: &'static str,
+    /// Alleen bij een interne fout: hiermee vind je de oorzaak in het logboek.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    foutnummer: Option<String>,
+}
 
 pub struct AppError(pub StatusCode, pub String);
 
@@ -37,6 +51,8 @@ impl<E: std::fmt::Display> From<E> for AppError {
 
 fn code(status: StatusCode) -> &'static str {
     match status.as_u16() {
+        401 => "niet_ingelogd",
+        403 => "geweigerd",
         404 => "niet_gevonden",
         405 => "methode_niet_toegestaan",
         409 => "bestaat_al",
@@ -61,12 +77,12 @@ impl IntoResponse for AppError {
     fn into_response(self) -> Response {
         let Self(status, melding) = self;
         if status != StatusCode::INTERNAL_SERVER_ERROR {
-            return (status, Json(json!({ "error": melding, "code": code(status) }))).into_response();
+            return (status, Json(Fout { error: melding, code: code(status), foutnummer: None })).into_response();
         }
         let nummer = foutnummer();
         tracing::error!("interne fout {nummer}: {melding}");
         let error = format!("Er ging iets mis op de server (foutnummer {nummer})");
-        (status, Json(json!({ "error": error, "code": code(status), "foutnummer": nummer }))).into_response()
+        (status, Json(Fout { error, code: code(status), foutnummer: Some(nummer) })).into_response()
     }
 }
 
@@ -93,7 +109,8 @@ pub async fn altijd_json(req: Request, next: Next) -> Response {
     };
     let error = if uitleg.is_empty() { melding.to_string() } else { format!("{melding}: {uitleg}") };
     // De overige koppen blijven staan, zoals `Allow` bij een 405.
+    let (nieuw, body) = Json(Fout { error, code: code(status), foutnummer: None }).into_response().into_parts();
     kop.headers.remove(CONTENT_LENGTH);
-    kop.headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    Response::from_parts(kop, json!({ "error": error, "code": code(status) }).to_string().into())
+    kop.headers.extend(nieuw.headers);
+    Response::from_parts(kop, body)
 }

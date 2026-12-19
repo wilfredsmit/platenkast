@@ -6,10 +6,15 @@
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::{fs, path::Path};
 
-const MIGRATIES: &[&str] = &[include_str!("../database/migrations/0001_basis.sql")];
+const MIGRATIES: &[&str] =
+    &[include_str!("../database/migrations/0001_basis.sql"), include_str!("../database/migrations/0002_login.sql")];
 
 pub fn versie(c: &Connection) -> rusqlite::Result<i64> {
     c.query_row("PRAGMA user_version", [], |r| r.get(0))
+}
+
+pub fn is_actueel(c: &Connection) -> rusqlite::Result<bool> {
+    Ok(versie(c)? == MIGRATIES.len() as i64)
 }
 
 /// Werkt de structuur bij tot de nieuwste versie. Bij een fout blijft de database zoals hij was.

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 const DEFAULT_API: &str = "https://api.discogs.com";
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct Hit {
     pub id: i64,
     pub title: String,

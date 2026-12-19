@@ -3,7 +3,7 @@
 //! Is er sinds de vorige keer niets gewijzigd, dan komt er geen nieuwe bij: zo blijven de bewaarde
 //! back-ups echt verschillende versies. Terugzetten gaat via het gewone importeren.
 
-use crate::{backup, db, AppError, AppState, Res};
+use crate::{backup, db, fout::Fout, AppError, AppState, Res};
 use axum::{
     body::Body,
     extract::{Path, State},
@@ -143,14 +143,14 @@ pub async fn bewaak(s: AppState) {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct Bestand {
     naam: String,
     datum: String,
     bytes: u64,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 pub struct Overzicht {
     aan: bool,
     bewaar: usize,
@@ -158,7 +158,8 @@ pub struct Overzicht {
     bestanden: Vec<Bestand>,
 }
 
-/// `GET /api/backups`
+/// De automatische back-ups.
+#[utoipa::path(get, path = "/api/v1/backups", operation_id = "api_backups", tag = "back-up", responses((status = 200, body = Overzicht, description = "Gelukt")))]
 pub async fn api_list(State(s): State<AppState>) -> Json<Overzicht> {
     let n = &s.nacht;
     let bestanden = namen(&n.dir)
@@ -172,7 +173,8 @@ pub async fn api_list(State(s): State<AppState>) -> Json<Overzicht> {
     Json(Overzicht { aan: n.bewaar > 0, bewaar: n.bewaar, fout, bestanden })
 }
 
-/// `GET /api/backups/{naam}`; alleen namen die deze module zelf maakt, dus nooit een ander pad.
+/// Een automatische back-up downloaden. Alleen namen die deze module zelf maakt, dus nooit een ander pad.
+#[utoipa::path(get, path = "/api/v1/backups/{name}", tag = "back-up", params(("name" = String, Path)), responses((status = 200, description = "Het zip-bestand", content_type = "application/zip"), (status = 404, body = Fout, description = "Niet gevonden")))]
 pub async fn api_download(State(s): State<AppState>, Path(name): Path<String>) -> Res<Response> {
     let weg = || AppError::new(404, "Deze back-up bestaat niet meer");
     datum(&name).ok_or_else(weg)?;

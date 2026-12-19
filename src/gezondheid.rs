@@ -13,6 +13,7 @@ use std::time::Duration;
 const WACHTTIJD: Duration = Duration::from_secs(5);
 
 /// 200 als alles werkt, 503 bij een storing. Discogs telt niet mee: zonder Discogs blijft je collectie bruikbaar.
+#[utoipa::path(get, path = "/api/health", tag = "status", security(()), responses((status = 200, body = serde_json::Value, description = "Alles werkt"), (status = 503, body = serde_json::Value, description = "De database is in storing")))]
 pub async fn api_health(State(s): State<AppState>) -> Response {
     let conn = s.db.clone();
     let vraag = tokio::task::spawn_blocking(move || {

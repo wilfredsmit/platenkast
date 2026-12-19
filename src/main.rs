@@ -4,8 +4,10 @@ mod discogs;
 mod fout;
 mod gezondheid;
 mod kop;
+mod login;
 mod migratie;
 mod nacht;
+mod opdracht;
 mod zoek;
 #[cfg(test)]
 mod api_tests;
@@ -15,13 +17,12 @@ use axum::{
     http::{header::{CACHE_CONTROL, CONTENT_TYPE}, StatusCode},
     middleware,
     response::{Html, IntoResponse, Response},
-    routing::{get, post},
+    routing::get,
     Json, Router,
 };
-use fout::{AppError, Res};
+use fout::{AppError, Fout, Res};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use std::{
     env,
     path::PathBuf,
@@ -30,6 +31,8 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use tower_http::{services::ServeDir, trace::TraceLayer};
+use utoipa::{openapi, OpenApi};
+use utoipa_axum::{router::OpenApiRouter, routes};
 
 const MEDIA: [&str; 4] = ["CD", "LP", "Digital", "Overig"];
 
@@ -41,21 +44,33 @@ struct AppState {
     tmp: PathBuf,
     pending: backup::Pending,
     nacht: Arc<nacht::Nacht>,
+    slot: Arc<login::Slot>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct ListQ {
     #[serde(default)]
     q: String,
     #[serde(default)]
     medium: String,
+    /// `titel`, `nieuw`, `jaar` of `jaar-af`; anders op artiest.
     #[serde(default)]
     sort: String,
+    /// 1 tot en met 200, standaard 48.
     limit: Option<i64>,
     offset: Option<i64>,
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, utoipa::ToSchema)]
+struct Lijst {
+    items: Vec<db::Release>,
+    /// Aantal gevonden albums, ook buiten deze pagina.
+    total: i64,
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct SearchQ {
     #[serde(default)]
     barcode: String,
@@ -65,12 +80,13 @@ struct SearchQ {
     q: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
 struct ImgQ {
     url: String,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct AddReq {
     discogs_id: i64,
     medium: Option<String>,
@@ -78,13 +94,15 @@ struct AddReq {
     notes: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, utoipa::ToSchema)]
 struct PatchReq {
     medium: Option<String>,
     notes: Option<String>,
 }
 
-async fn api_list(State(s): State<AppState>, Query(p): Query<ListQ>) -> Res<Json<serde_json::Value>> {
+/// Zoeken en bladeren in de collectie.
+#[utoipa::path(get, path = "/api/v1/releases", tag = "collectie", params(ListQ), responses((status = 200, body = Lijst, description = "Gelukt"), (status = 400, body = Fout, description = "Ongeldige invoer")))]
+async fn api_list(State(s): State<AppState>, Query(p): Query<ListQ>) -> Res<Json<Lijst>> {
     let conn = s.db.lock().unwrap();
     let (items, total) = db::list(
         &conn,
@@ -94,20 +112,24 @@ async fn api_list(State(s): State<AppState>, Query(p): Query<ListQ>) -> Res<Json
         p.limit.unwrap_or(48).clamp(1, 200),
         p.offset.unwrap_or(0).max(0),
     )?;
-    Ok(Json(json!({ "items": items, "total": total })))
+    Ok(Json(Lijst { items, total }))
 }
 
+/// Een willekeurig album.
+#[utoipa::path(get, path = "/api/v1/random", tag = "collectie", responses((status = 200, body = Option<db::Release>, description = "Een willekeurig album, of `null` bij een lege collectie")))]
 async fn api_random(State(s): State<AppState>) -> Res<Json<Option<db::Release>>> {
     let conn = s.db.lock().unwrap();
     Ok(Json(db::random(&conn)?))
 }
 
+/// Eén album met tracklist.
+#[utoipa::path(get, path = "/api/v1/releases/{id}", tag = "collectie", params(("id" = i64, Path)), responses((status = 200, body = db::Release, description = "Gelukt"), (status = 404, body = Fout, description = "Niet gevonden")))]
 async fn api_get(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Json<db::Release>> {
     let conn = s.db.lock().unwrap();
     db::get(&conn, id)?.map(Json).ok_or_else(|| AppError::new(404, "Niet in je collectie"))
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, utoipa::ToSchema)]
 struct Added {
     #[serde(flatten)]
     release: db::Release,
@@ -127,6 +149,8 @@ async fn save_cover(s: &AppState, discogs_id: i64, v: &serde_json::Value) -> Res
     Ok(Some(name))
 }
 
+/// Een uitgave van Discogs toevoegen.
+#[utoipa::path(post, path = "/api/v1/releases", tag = "collectie", request_body = AddReq, responses((status = 201, body = Added, description = "Toegevoegd"), (status = 404, body = Fout, description = "Niet gevonden"), (status = 409, body = Fout, description = "Bestaat al"), (status = 422, body = Fout, description = "Ongeldige gegevens"), (status = 429, body = Fout, description = "Limiet van Discogs bereikt"), (status = 502, body = Fout, description = "Discogs gaf een fout"), (status = 503, body = Fout, description = "Geen Discogs-token ingesteld")))]
 async fn api_add(State(s): State<AppState>, Json(req): Json<AddReq>) -> Res<(StatusCode, Json<Added>)> {
     {
         let conn = s.db.lock().unwrap();
@@ -168,7 +192,8 @@ async fn api_add(State(s): State<AppState>, Json(req): Json<AddReq>) -> Res<(Sta
     }
 }
 
-/// `POST /api/releases/{id}/cover` haalt de hoes (opnieuw) op bij Discogs.
+/// De hoes (opnieuw) ophalen bij Discogs.
+#[utoipa::path(post, path = "/api/v1/releases/{id}/cover", tag = "collectie", params(("id" = i64, Path)), responses((status = 200, body = db::Release, description = "Gelukt"), (status = 400, body = Fout, description = "Ongeldige invoer"), (status = 404, body = Fout, description = "Niet gevonden"), (status = 429, body = Fout, description = "Limiet van Discogs bereikt"), (status = 502, body = Fout, description = "Discogs gaf een fout"), (status = 503, body = Fout, description = "Geen Discogs-token ingesteld")))]
 async fn api_cover(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Json<db::Release>> {
     let vorige = {
         let conn = s.db.lock().unwrap();
@@ -195,6 +220,8 @@ async fn api_cover(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Json<d
     }
 }
 
+/// Medium of notities wijzigen; weggelaten velden blijven gelijk.
+#[utoipa::path(patch, path = "/api/v1/releases/{id}", tag = "collectie", params(("id" = i64, Path)), request_body = PatchReq, responses((status = 200, body = db::Release, description = "Gelukt"), (status = 400, body = Fout, description = "Ongeldige invoer"), (status = 404, body = Fout, description = "Niet gevonden"), (status = 422, body = Fout, description = "Ongeldige gegevens")))]
 async fn api_patch(State(s): State<AppState>, Path(id): Path<i64>, Json(p): Json<PatchReq>) -> Res<Json<db::Release>> {
     if let Some(m) = &p.medium {
         if !MEDIA.contains(&m.as_str()) {
@@ -208,6 +235,8 @@ async fn api_patch(State(s): State<AppState>, Path(id): Path<i64>, Json(p): Json
     db::get(&conn, id)?.map(Json).ok_or_else(|| AppError::new(404, "Niet in je collectie"))
 }
 
+/// Een album verwijderen.
+#[utoipa::path(delete, path = "/api/v1/releases/{id}", tag = "collectie", params(("id" = i64, Path)), responses((status = 204, description = "Verwijderd"), (status = 404, body = Fout, description = "Niet gevonden")))]
 async fn api_delete(State(s): State<AppState>, Path(id): Path<i64>) -> Res<StatusCode> {
     let cover = {
         let conn = s.db.lock().unwrap();
@@ -224,6 +253,8 @@ async fn api_delete(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Statu
     }
 }
 
+/// Zoeken op Discogs; geef minstens één van de drie velden op.
+#[utoipa::path(get, path = "/api/v1/discogs/search", tag = "discogs", params(SearchQ), responses((status = 200, body = Vec<discogs::Hit>, description = "Gelukt"), (status = 400, body = Fout, description = "Ongeldige invoer"), (status = 429, body = Fout, description = "Limiet van Discogs bereikt"), (status = 502, body = Fout, description = "Discogs gaf een fout"), (status = 503, body = Fout, description = "Geen Discogs-token ingesteld")))]
 async fn api_search(State(s): State<AppState>, Query(p): Query<SearchQ>) -> Res<Json<Vec<discogs::Hit>>> {
     let mut hits = s.discogs.search(&p.barcode, &p.catno, &p.q).await?;
     let keys: Vec<_> = hits.iter().map(|h| (h.id, discogs::clean_hit(&h.title))).collect();
@@ -234,9 +265,11 @@ async fn api_search(State(s): State<AppState>, Query(p): Query<SearchQ>) -> Res<
     Ok(Json(hits))
 }
 
+/// Een afbeelding van discogs.com doorgeven.
+#[utoipa::path(get, path = "/api/v1/discogs/img", tag = "discogs", params(ImgQ), responses((status = 200, description = "De afbeelding", content_type = "image/*"), (status = 400, body = Fout, description = "Ongeldige invoer"), (status = 404, body = Fout, description = "Niet gevonden"), (status = 502, body = Fout, description = "Discogs gaf een fout"), (status = 503, body = Fout, description = "Geen Discogs-token ingesteld")))]
 async fn api_img(State(s): State<AppState>, Query(p): Query<ImgQ>) -> Res<Response> {
     let (bytes, ct) = s.discogs.image(&p.url).await?;
-    Ok(([(CONTENT_TYPE, ct), (CACHE_CONTROL, "public, max-age=86400".to_string())], bytes).into_response())
+    Ok(([(CONTENT_TYPE, ct), (CACHE_CONTROL, "private, max-age=86400".to_string())], bytes).into_response())
 }
 
 /// De pagina met het versienummer uit Cargo.toml: in de voettekst en in de adressen van style.css, thema.js en app.js.
@@ -275,36 +308,67 @@ async fn font(Path(name): Path<String>) -> Response {
     ([(CONTENT_TYPE, "font/woff2"), (CACHE_CONTROL, "public, max-age=604800")], bytes).into_response()
 }
 
+#[derive(OpenApi)]
+#[openapi(
+    info(title = "Platenkast", license(name = "GPL-3.0", identifier = "GPL-3.0-only"),
+        description = "Elke wijziging (alles behalve GET) vereist de header `X-Platenkast: 1`. Zonder login antwoordt de API met 401."),
+    modifiers(&Beveiligd), security(("sessie" = [])))]
+struct Beschrijving;
+
+struct Beveiligd;
+impl utoipa::Modify for Beveiligd {
+    fn modify(&self, api: &mut openapi::OpenApi) {
+        use openapi::security::{ApiKey, ApiKeyValue, SecurityScheme};
+        let cookie = ApiKeyValue::with_description("platenkast", "Via HTTPS heet de cookie `__Host-platenkast`.");
+        let delen = api.components.get_or_insert_default();
+        delen.add_security_scheme("sessie", SecurityScheme::ApiKey(ApiKey::Cookie(cookie)));
+    }
+}
+
+/// Alle API-adressen; de beschrijving volgt uit dezelfde lijst en kan dus niet achterlopen.
+fn api() -> (Router<AppState>, openapi::OpenApi) {
+    OpenApiRouter::with_openapi(Beschrijving::openapi())
+        .routes(routes!(gezondheid::api_health))
+        .routes(routes!(login::api_stand, login::api_login, login::api_logout))
+        .routes(routes!(login::api_instellen, login::api_wijzigen))
+        .routes(routes!(api_list, api_add))
+        .routes(routes!(api_get, api_patch, api_delete))
+        .routes(routes!(api_cover))
+        .routes(routes!(api_random))
+        .routes(routes!(api_search))
+        .routes(routes!(api_img))
+        .routes(routes!(backup::api_export))
+        .routes(routes!(nacht::api_list))
+        .routes(routes!(nacht::api_download))
+        .routes(routes!(backup::api_upload))
+        .routes(routes!(backup::api_apply, backup::api_cancel))
+        .split_for_parts()
+}
+
 fn router(state: AppState) -> Router {
-    Router::new()
+    let (api, beschrijving) = api();
+    api.route("/api/v1/openapi.json", get(|| async { Json(beschrijving) }))
         .route("/", get(index))
         .route("/style.css", get(css))
         .route("/thema.js", get(thema))
         .route("/app.js", get(js))
         .route("/zxing.min.js", get(zxing))
         .route("/fonts/{name}", get(font))
-        .route("/api/health", get(gezondheid::api_health))
-        .route("/api/releases", get(api_list).post(api_add))
-        .route("/api/releases/{id}", get(api_get).patch(api_patch).delete(api_delete))
-        .route("/api/releases/{id}/cover", post(api_cover))
-        .route("/api/random", get(api_random))
-        .route("/api/export", get(backup::api_export))
-        .route("/api/backups", get(nacht::api_list))
-        .route("/api/backups/{name}", get(nacht::api_download))
-        .route("/api/import", post(backup::api_upload))
-        .route("/api/import/{id}", post(backup::api_apply).delete(backup::api_cancel))
-        .route("/api/discogs/search", get(api_search))
-        .route("/api/discogs/img", get(api_img))
         .nest_service("/covers", ServeDir::new(&state.covers))
+        .layer(middleware::from_fn_with_state(state.clone(), login::bewaak))
         .layer(middleware::from_fn(fout::altijd_json))
         .layer(middleware::from_fn(kop::beveiliging))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
 }
 
+fn data_dir() -> PathBuf {
+    PathBuf::from(env::var("DATA_DIR").unwrap_or_else(|_| "./data".into()))
+}
+
 /// Zet de mappen en de database klaar en start de server; een fout hier betekent dat de app niet kan draaien.
 async fn start() -> Result<(), String> {
-    let data = PathBuf::from(env::var("DATA_DIR").unwrap_or_else(|_| "./data".into()));
+    let data = data_dir();
     let map = |p: &PathBuf| std::fs::create_dir_all(p).map_err(|e| format!("map {} aanmaken mislukt: {e}", p.display()));
     let covers = data.join("covers");
     map(&covers)?;
@@ -327,6 +391,7 @@ async fn start() -> Result<(), String> {
         tmp,
         pending: Default::default(),
         nacht: Arc::new(nacht),
+        slot: Default::default(),
     };
     tokio::spawn(nacht::bewaak(state.clone()));
 
@@ -338,6 +403,19 @@ async fn start() -> Result<(), String> {
 
 #[tokio::main]
 async fn main() -> ExitCode {
+    if let Some(opdracht) = env::args().nth(1) {
+        let uitkomst = match opdracht.as_str() {
+            "wachtwoord" => opdracht::wachtwoord(&data_dir()),
+            _ => Err(format!("onbekende opdracht: {opdracht}. Bekend is: wachtwoord")),
+        };
+        return match uitkomst {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();

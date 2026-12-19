@@ -55,6 +55,10 @@ nav a{display:flex;align-items:center}
 .foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1.5rem;padding:20px var(--pad);
   border-top:1px solid var(--line);font-size:.94rem;color:var(--muted)}
 .foot a{color:inherit}
+/* zonder login: alleen het formulier en de themaknoppen */
+.gesloten .menu,.gesloten nav,.gesloten .foot a{display:none}
+.slot{width:100%;max-width:420px}
+.slot .error:empty{display:none}
 #storing{flex:1 1 100%;color:var(--bad);font-weight:700}
 .foot .switch{color:var(--ink)}
 .foot .switch button{padding:0 14px}
@@ -92,7 +96,7 @@ h2+p{margin-top:8px}
 .stack>.full{width:100%}
 
 /* formulieren */
-input[type=text],select,textarea{width:100%;min-height:52px;padding:12px 14px;border:2px solid var(--ink);border-radius:8px;background:var(--bg)}
+input:is([type=text],[type=password]),select,textarea{width:100%;min-height:52px;padding:12px 14px;border:2px solid var(--ink);border-radius:8px;background:var(--bg)}
 textarea{min-height:7rem;display:block}
 ::placeholder{color:var(--muted);opacity:1}
 .field label,.field .label{display:block;margin-bottom:6px;font-weight:600}

@@ -3,7 +3,7 @@ use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-#[derive(Serialize, Deserialize, Clone, Default, Debug)]
+#[derive(Serialize, Deserialize, Clone, Default, Debug, utoipa::ToSchema)]
 #[serde(default)]
 pub struct Track {
     pub position: String,
@@ -12,7 +12,7 @@ pub struct Track {
     pub artist: String,
 }
 
-#[derive(Serialize, Deserialize, Default, Debug)]
+#[derive(Serialize, Deserialize, Default, Debug, utoipa::ToSchema)]
 #[serde(default)]
 pub struct Release {
     pub id: i64,
@@ -161,7 +161,7 @@ pub fn list(
 }
 
 /// Een album dat je al hebt, gevonden bij een zoekresultaat van Discogs.
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Debug, utoipa::ToSchema)]
 pub struct InKast {
     pub id: i64,
     pub medium: String,
