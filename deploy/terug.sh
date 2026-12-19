@@ -28,7 +28,7 @@ hoofd() {
   bewaar "$LIB/bezig" "$nu"
   zet_programma_terug "$VORIGE"
   start_service || true
-  if ! wacht_op_gezond; then
+  if ! wacht_op_gezond ""; then
     toon_logboek
     systemctl stop platenkast || true
     if [ -z "$met_database" ] && [ -z "$ja" ]; then
@@ -42,13 +42,13 @@ hoofd() {
       zet_database_terug "$VORIGE"
       start_service || true
     fi
-    if [ -z "$met_database" ] || ! wacht_op_gezond; then
+    if [ -z "$met_database" ] || ! wacht_op_gezond ""; then
       systemctl stop platenkast || true
       zet_programma_terug "$LIB/bezig"
       zet_database_terug "$LIB/bezig"
       rm -rf "$LIB/bezig"
       start_service || true
-      wacht_op_gezond || stop_met "versie $nu start ook niet meer. Kijk in: journalctl -u platenkast"
+      wacht_op_gezond "" || stop_met "versie $nu start ook niet meer. Kijk in: journalctl -u platenkast"
       stop_met "teruggaan is niet gelukt; versie $nu draait weer, met je huidige collectie."
     fi
   fi

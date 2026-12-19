@@ -74,5 +74,5 @@ systemctl stop platenkast || true
 zet_programma_terug "$VORIGE"
 zet_database_terug "$VORIGE"
 start_service || true
-if wacht_op_gezond; then stop_met "de update is teruggedraaid; versie $(cat "$VORIGE/versie") draait weer."; fi
+if wacht_op_gezond ""; then stop_met "de update is teruggedraaid; versie $(cat "$VORIGE/versie") draait weer."; fi
 stop_met "ook de vorige versie start niet. Kijk in: journalctl -u platenkast"
