@@ -15,12 +15,14 @@ update_os
 
 msg_info "Installing Dependencies"
 $STD apt install -y \
-  cargo \
   build-essential \
   ca-certificates
 msg_ok "Installed Dependencies"
 
 fetch_and_deploy_gh_release "platenkast" "wilfredsmit/platenkast" "tarball"
+
+# De Rust-versie staat in de broncode zelf, zodat elke release met de juiste versie wordt gebouwd.
+RUST_TOOLCHAIN="$(sed -n 's/^channel = "\(.*\)"$/\1/p' /opt/platenkast/rust-toolchain.toml)" RUST_PROFILE="minimal" setup_rust
 
 msg_info "Building Platenkast (this takes a few minutes)"
 cd /opt/platenkast

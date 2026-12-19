@@ -1,0 +1,4 @@
+# De Rust-versie waarmee Platenkast wordt gebouwd; rustup en de installatiescripts lezen dit bestand.
+[toolchain]
+channel = "1.97.1"
+profile = "minimal"

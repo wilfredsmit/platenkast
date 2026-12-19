@@ -5,7 +5,12 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 apt-get update
-apt-get install -y --no-install-recommends cargo build-essential ca-certificates
+apt-get install -y --no-install-recommends build-essential ca-certificates
+# Rust komt via rustup, in de versie uit rust-toolchain.toml. Een rustup die er al staat blijft in gebruik;
+# het Debian-pakket vervangt anders de oudere cargo en rustc van Debian.
+export PATH="${HOME:-/root}/.cargo/bin:$PATH"
+command -v rustup >/dev/null || apt-get install -y --no-install-recommends rustup
+rustup toolchain install --profile minimal "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
 cargo build --release --locked
 
 id platenkast &>/dev/null || useradd --system --home-dir /var/lib/platenkast --shell /usr/sbin/nologin platenkast

@@ -94,7 +94,9 @@ eigen server en de app is niet in een andere pagina in te sluiten. Zet HSTS zo n
     cargo run          # DISCOGS_TOKEN=... DATA_DIR=./data
     cargo test
 
-Bedoeld voor Rust 1.85 (de versie in Debian 13) en nieuwer; `Cargo.lock` hoort bij het project.
+Rust 1.97 of nieuwer is nodig. `rust-toolchain.toml` legt de versie vast waarmee wordt gebouwd: rustup en de
+installatiescripts halen die zelf op. Debian 13 heeft alleen Rust 1.85, dus het pakket `cargo` is niet genoeg.
+Voor een nieuwe Rust-versie pas je `rust-toolchain.toml` en `rust-version` in `Cargo.toml` aan; `Cargo.lock` hoort bij het project.
 Een wijziging in de database is altijd een nieuw bestand in `database/migrations/`, aangemeld in `src/migratie.rs`.
 Pas een uitgebrachte migratie nooit meer aan.
 Onderaan elke pagina kies je tussen *Automatisch* (volgt je apparaat), *Licht* en *Donker*; de keuze geldt per browser.

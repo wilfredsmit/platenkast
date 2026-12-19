@@ -41,6 +41,9 @@ function update_script() {
     CLEAN_INSTALL=1 fetch_and_deploy_gh_release "platenkast" "wilfredsmit/platenkast" "tarball"
 
     # De oude versie blijft draaien tot de nieuwe klaar is; mislukt de bouw, dan verandert er niets.
+    # De Rust-versie staat in de broncode zelf, zodat elke release met de juiste versie wordt gebouwd.
+    RUST_TOOLCHAIN="$(sed -n 's/^channel = "\(.*\)"$/\1/p' /opt/platenkast/rust-toolchain.toml)" RUST_PROFILE="minimal" setup_rust
+
     msg_info "Building ${APP} (this takes a few minutes)"
     cd /opt/platenkast
     $STD cargo build --release --locked

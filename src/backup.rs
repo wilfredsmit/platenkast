@@ -182,9 +182,10 @@ fn open(path: &FsPath) -> Res<Archive> {
         .map_err(|_| bad("Dit is geen geldig of een beschadigd zip-bestand"))?;
     let json_name = zip
         .file_names()
-        .filter(|n| !n.starts_with("__MACOSX/") && (*n == JSON_NAME || n.ends_with(&format!("/{JSON_NAME}"))))
+        .filter_map(Result::ok) // een onleesbare naam is nooit collectie.json
+        .filter(|n| !n.starts_with("__MACOSX/") && (n == JSON_NAME || n.ends_with(&format!("/{JSON_NAME}"))))
         .min_by_key(|n| n.len())
-        .map(String::from)
+        .map(|n| n.into_owned())
         .ok_or_else(|| bad("Dit is geen Platenkast-export: collectie.json ontbreekt"))?;
 
     let mut json = Vec::new();
