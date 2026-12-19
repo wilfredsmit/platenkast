@@ -164,6 +164,12 @@ fn allowed_img(url: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// De oorzaak gaat naar het logboek, de gebruiker krijgt een leesbare melding.
+fn mislukt(melding: &str, oorzaak: reqwest::Error) -> AppError {
+    tracing::warn!("{melding}: {oorzaak:?}");
+    AppError::new(502, melding)
+}
+
 impl Discogs {
     pub fn new(token: Option<String>) -> Self {
         let http = reqwest::Client::builder()
@@ -175,6 +181,10 @@ impl Discogs {
         Self { http, token, base }
     }
 
+    pub fn heeft_token(&self) -> bool {
+        self.token.is_some()
+    }
+
     fn get(&self, url: &str) -> Result<reqwest::RequestBuilder, AppError> {
         let token = self
             .token
@@ -184,7 +194,7 @@ impl Discogs {
     }
 
     async fn send(rb: reqwest::RequestBuilder) -> Result<reqwest::Response, AppError> {
-        let resp = rb.send().await.map_err(|e| AppError::new(502, format!("Discogs niet bereikbaar: {e}")))?;
+        let resp = rb.send().await.map_err(|e| mislukt("Discogs is niet bereikbaar; probeer het later opnieuw", e))?;
         match resp.status().as_u16() {
             200..=299 => Ok(resp),
             401 => Err(AppError::new(502, "Discogs weigerde de token (401); controleer DISCOGS_TOKEN")),
@@ -213,7 +223,7 @@ impl Discogs {
             .await?
             .json()
             .await
-            .map_err(|e| AppError::new(502, format!("Ongeldig antwoord van Discogs: {e}")))?;
+            .map_err(|e| mislukt("Discogs gaf een ongeldig antwoord", e))?;
         Ok(v["results"]
             .as_array()
             .into_iter()
@@ -239,7 +249,7 @@ impl Discogs {
             .await?
             .json()
             .await
-            .map_err(|e| AppError::new(502, format!("Ongeldig antwoord van Discogs: {e}")))
+            .map_err(|e| mislukt("Discogs gaf een ongeldig antwoord", e))
     }
 
     /// Haalt een afbeelding op; alleen https-URL's op discogs.com zijn toegestaan.
@@ -254,7 +264,7 @@ impl Discogs {
             .and_then(|v| v.to_str().ok())
             .unwrap_or("image/jpeg")
             .to_string();
-        let bytes = resp.bytes().await.map_err(|e| AppError::new(502, e.to_string()))?;
+        let bytes = resp.bytes().await.map_err(|e| mislukt("De afbeelding van Discogs kwam niet goed binnen", e))?;
         Ok((bytes.to_vec(), ct))
     }
 }

@@ -19,14 +19,40 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 
+/* Statusregel onderaan: alleen zichtbaar zolang de server of de database een storing heeft. */
+const ONBEREIKBAAR = 'Platenkast is niet bereikbaar. Controleer je verbinding en of de server draait.';
+let controle = null;
+function controleer() {
+  controle ||= (async () => {
+    let storing = '';
+    try {
+      const r = await fetch('/api/health', { cache: 'no-store' });
+      if (!r.ok) storing = (await r.json().catch(() => ({}))).error || ONBEREIKBAAR;
+    } catch { storing = ONBEREIKBAAR; }
+    const el = document.getElementById('storing');
+    if (el.textContent !== storing) el.textContent = storing;
+    el.hidden = !storing;
+    controle = null;
+  })();
+}
+setInterval(() => { if (!document.hidden) controleer(); }, 60_000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) controleer(); });
+
 async function api(path, opts = {}) {
-  const r = await fetch('/api' + path, {
-    ...opts,
-    headers: typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : undefined,
-  });
+  let r;
+  try {
+    r = await fetch('/api' + path, {
+      ...opts,
+      headers: typeof opts.body === 'string' ? { 'Content-Type': 'application/json' } : undefined,
+    });
+  } catch {
+    controleer();
+    throw new Error(ONBEREIKBAAR);
+  }
   if (!r.ok) {
-    let msg = r.statusText;
-    try { msg = (await r.json()).error || msg; } catch { /* geen JSON */ }
+    if (r.status >= 500) controleer();
+    let msg = 'De server gaf fout ' + r.status;
+    try { msg = (await r.json()).error || msg; } catch { /* geen JSON, bijvoorbeeld van een proxy */ }
     throw new Error(msg);
   }
   return r.status === 204 ? null : r.json();
@@ -518,7 +544,7 @@ function viewExport() {
         link),
       h('section', null,
         h('h2', null, 'Importeren'),
-        h('p', { class: 'muted', style: 'margin-bottom:20px' }, 'Kies een eerder gemaakte export. Je ziet eerst wat erin staat; daarna bevestig je.'),
+        h('p', { class: 'muted uitleg' }, 'Kies een eerder gemaakte export. Je ziet eerst wat erin staat; daarna bevestig je.'),
         pick, file, out)),
     kopie));
   update();
@@ -631,7 +657,7 @@ async function viewRelease(id) {
     const genres = [r.genres, r.styles].filter(Boolean).join(', ');
     app.replaceChildren(
       h('section', { class: 'band' }, kop),
-      h('div', { class: 'page', style: 'padding-top:48px' }, h('div', { class: 'cols' },
+      h('div', { class: 'page onder-band' }, h('div', { class: 'cols' },
         h('section', { class: 'wide stack' },
           h('h2', null, 'Nummers'),
           r.tracks.length ? h('div', { class: 'full' }, tracklist(r.tracks)) : h('p', { class: 'muted' }, 'Van deze uitgave zijn geen nummers bekend.')),
@@ -877,3 +903,4 @@ addEventListener('hashchange', route);
 // Opnieuw laden van de startpagina geeft weer een willekeurige plaat.
 if (/^#?\/?$/.test(location.hash)) onthoud({ plaat: null, lijst: null });
 route();
+controleer();

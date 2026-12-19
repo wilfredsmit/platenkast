@@ -45,6 +45,11 @@ impl Nacht {
         };
         Self { dir, bewaar, fout: Mutex::new(None) }
     }
+
+    /// Map met back-ups; hier komt ook de kopie van vóór een databasemigratie.
+    pub fn dir(&self) -> &FsPath {
+        &self.dir
+    }
 }
 
 /// `platenkast-2026-12-18.zip` geeft `2026-12-18`.

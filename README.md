@@ -30,6 +30,31 @@ of laat `BACKUP_DIR` naar een andere schijf wijzen. Die map moet schrijfbaar zij
 
 Kopieer `/var/lib/platenkast` niet terwijl de app draait: de database kan dan onvolledig zijn. Stop eerst de service.
 
+## Databasemigraties
+
+Bij het starten werkt Platenkast de structuur van de database zo nodig zelf bij. Vooraf komt er een kopie in de map met
+back-ups, zoals `platenkast-voor-migratie-0-naar-1.db`. Lukt die kopie of de migratie niet, dan blijft de database zoals
+hij was en start de app niet; de reden staat in het logboek. Deze kopieën worden niet automatisch opgeruimd.
+
+Een oudere Platenkast weigert te starten met een database die door een nieuwere versie is bijgewerkt. (Versie 0.7.1 en
+ouder controleren dit nog niet, maar werken wel met databaseversie 1.) Zo zet je de kopie terug; wat je na de migratie
+hebt toegevoegd of gewijzigd, raak je daarmee kwijt:
+
+    systemctl stop platenkast
+    cd /var/lib/platenkast
+    mkdir -p oud && mv platenkast.db* oud/
+    install -o platenkast -g platenkast -m 0644 backups/platenkast-voor-migratie-X-naar-Y.db platenkast.db
+
+Installeer daarna de oudere versie en start de service.
+
+## Status en storingen
+
+`GET /api/health` geeft 200 als de app en de database werken en 503 bij een storing. Onderaan elke pagina verschijnt
+dan ook een melding. Een storing bij Discogs telt niet mee. Bij een interne fout toont de app een foutnummer; de
+oorzaak vind je daarmee terug in het logboek:
+
+    journalctl -u platenkast | grep <foutnummer>
+
 ## Camera en HTTPS
 
 Browsers geven alleen toegang tot de camera via HTTPS (of localhost). Over gewoon `http://` op je telefoon
@@ -59,12 +84,19 @@ bestanden staan in `DATA_DIR/tmp`; houd daar ruimte vrij ter grootte van de expo
 | `BACKUP_DIR` | `DATA_DIR/backups` | map voor automatische back-ups |
 | `DISCOGS_API_URL` | `https://api.discogs.com` | alleen voor tests |
 
+## Beveiliging
+
+De app stuurt zelf beveiligingskoppen mee, waaronder een Content-Security-Policy: scripts en stijl komen alleen van de
+eigen server en de app is niet in een andere pagina in te sluiten. Zet HSTS zo nodig in je reverse proxy.
+
 ## Ontwikkelen
 
     cargo run          # DISCOGS_TOKEN=... DATA_DIR=./data
     cargo test
 
-Gebouwd en getest met Rust 1.85 (de versie in Debian 13); `Cargo.lock` hoort bij het project.
+Bedoeld voor Rust 1.85 (de versie in Debian 13) en nieuwer; `Cargo.lock` hoort bij het project.
+Een wijziging in de database is altijd een nieuw bestand in `database/migrations/`, aangemeld in `src/migratie.rs`.
+Pas een uitgebrachte migratie nooit meer aan.
 Onderaan elke pagina kies je tussen *Automatisch* (volgt je apparaat), *Licht* en *Donker*; de keuze geldt per browser.
 Het versienummer onderaan elke pagina komt bij het bouwen uit `version` in `Cargo.toml`.
 Het lettertype Familjen Grotesk is ingebouwd (SIL Open Font License, zie `static/fonts/OFL.txt`).
@@ -72,6 +104,8 @@ Er is geen authenticatie: draai de app alleen op je eigen netwerk of zet er een 
 
 ## API
 
-`GET /api/random` · `GET /api/releases?q=&medium=&sort=&limit=&offset=` (`sort`: `titel`, `nieuw`, `jaar`, `jaar-af`; standaard op artiest) · `GET|PATCH|DELETE /api/releases/{id}` ·
+`GET /api/health` · `GET /api/random` · `GET /api/releases?q=&medium=&sort=&limit=&offset=` (`sort`: `titel`, `nieuw`, `jaar`, `jaar-af`; standaard op artiest) · `GET|PATCH|DELETE /api/releases/{id}` ·
 `POST /api/releases {discogs_id, medium, barcode?, notes?}` · `POST /api/releases/{id}/cover` (hoes opnieuw ophalen) · `GET /api/discogs/search?barcode=|catno=|q=` ·
 `GET /api/backups` · `GET /api/backups/{naam}` · `GET /api/export?media=CD,LP` · `POST /api/import` (zip als body) · `POST /api/import/{id} {overschrijven}` · `DELETE /api/import/{id}`
+
+Fouten zijn altijd JSON: `{"error": "leesbare melding", "code": "niet_gevonden"}`, bij een interne fout (500) met een `foutnummer`.

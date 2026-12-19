@@ -1,4 +1,4 @@
-use crate::zoek;
+use crate::{migratie, zoek};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -57,47 +57,30 @@ pub struct NewRelease {
 const COLS: &str = "id, discogs_id, title, artist, year, label, catno, country, genres, styles, \
                     formats, medium, barcode, cover, notes, added_at";
 
-const SCHEMA: &str = "
-CREATE TABLE IF NOT EXISTS releases (
-  id INTEGER PRIMARY KEY,
-  discogs_id INTEGER UNIQUE,
-  title TEXT NOT NULL,
-  artist TEXT NOT NULL DEFAULT '',
-  year INTEGER,
-  label TEXT NOT NULL DEFAULT '',
-  catno TEXT NOT NULL DEFAULT '',
-  country TEXT NOT NULL DEFAULT '',
-  genres TEXT NOT NULL DEFAULT '',
-  styles TEXT NOT NULL DEFAULT '',
-  formats TEXT NOT NULL DEFAULT '',
-  medium TEXT NOT NULL DEFAULT 'CD',
-  barcode TEXT NOT NULL DEFAULT '',
-  cover TEXT,
-  notes TEXT NOT NULL DEFAULT '',
-  added_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE TABLE IF NOT EXISTS tracks (
-  id INTEGER PRIMARY KEY,
-  release_id INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
-  position TEXT NOT NULL DEFAULT '',
-  title TEXT NOT NULL,
-  duration TEXT NOT NULL DEFAULT '',
-  artist TEXT NOT NULL DEFAULT ''
-);
-CREATE INDEX IF NOT EXISTS tracks_release ON tracks(release_id);
-";
-
-pub fn setup(c: &Connection) -> rusqlite::Result<()> {
-    c.execute_batch("PRAGMA foreign_keys = ON;")?;
-    zoek::registreer(c)?;
-    c.execute_batch(SCHEMA)
+/// Maakt een lege database in het geheugen klaar voor een test.
+#[cfg(test)]
+pub fn setup(c: &Connection) -> Result<(), String> {
+    zoek::registreer(c).map_err(|e| e.to_string())?;
+    migratie::migreer(c, None)
 }
 
-pub fn init(path: &Path) -> rusqlite::Result<Connection> {
-    let c = Connection::open(path)?;
-    c.execute_batch("PRAGMA journal_mode = WAL;")?;
-    setup(&c)?;
+/// Opent de database en werkt de structuur zo nodig bij; de kopie van vóór een migratie komt in `kopieen`.
+pub fn init(path: &Path, kopieen: &Path) -> Result<Connection, String> {
+    let open = || -> rusqlite::Result<Connection> {
+        let c = Connection::open(path)?;
+        c.execute_batch("PRAGMA journal_mode = WAL;")?;
+        zoek::registreer(&c)?;
+        Ok(c)
+    };
+    let c = open().map_err(|e| format!("database {} openen mislukt: {e}", path.display()))?;
+    migratie::migreer(&c, Some(kopieen))?;
     Ok(c)
+}
+
+/// Controleert of de database antwoord geeft en geeft het versienummer van de structuur.
+pub fn controle(c: &Connection) -> rusqlite::Result<i64> {
+    c.query_row("SELECT (SELECT id FROM releases LIMIT 1), (SELECT id FROM tracks LIMIT 1)", [], |_| Ok(()))?;
+    migratie::versie(c)
 }
 
 fn map(r: &Row) -> rusqlite::Result<Release> {

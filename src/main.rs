@@ -1,50 +1,37 @@
 mod backup;
 mod db;
 mod discogs;
+mod fout;
+mod gezondheid;
+mod kop;
+mod migratie;
 mod nacht;
 mod zoek;
+#[cfg(test)]
+mod api_tests;
 
 use axum::{
     extract::{Path, Query, State},
     http::{header::{CACHE_CONTROL, CONTENT_TYPE}, StatusCode},
+    middleware,
     response::{Html, IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+use fout::{AppError, Res};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     env,
     path::PathBuf,
+    process::ExitCode,
     sync::{Arc, Mutex},
     time::{SystemTime, UNIX_EPOCH},
 };
 use tower_http::{services::ServeDir, trace::TraceLayer};
 
 const MEDIA: [&str; 4] = ["CD", "LP", "Digital", "Overig"];
-
-pub struct AppError(StatusCode, String);
-
-impl AppError {
-    pub fn new(code: u16, msg: impl Into<String>) -> Self {
-        Self(StatusCode::from_u16(code).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR), msg.into())
-    }
-}
-
-impl<E: std::fmt::Display> From<E> for AppError {
-    fn from(e: E) -> Self {
-        Self(StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
-    }
-}
-
-impl IntoResponse for AppError {
-    fn into_response(self) -> Response {
-        (self.0, Json(json!({ "error": self.1 }))).into_response()
-    }
-}
-
-type Res<T> = Result<T, AppError>;
 
 #[derive(Clone)]
 struct AppState {
@@ -201,9 +188,9 @@ async fn api_cover(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Json<d
             }
             Ok(Json(r))
         }
-        _ => {
+        ander => {
             let _ = tokio::fs::remove_file(s.covers.join(name)).await;
-            Err(AppError::new(500, "Hoes opslaan mislukt"))
+            Err(ander.err().map_or_else(|| AppError::new(404, "Niet in je collectie"), AppError::from))
         }
     }
 }
@@ -252,7 +239,7 @@ async fn api_img(State(s): State<AppState>, Query(p): Query<ImgQ>) -> Res<Respon
     Ok(([(CONTENT_TYPE, ct), (CACHE_CONTROL, "public, max-age=86400".to_string())], bytes).into_response())
 }
 
-/// De pagina met het versienummer uit Cargo.toml: in de voettekst en in de adressen van style.css en app.js.
+/// De pagina met het versienummer uit Cargo.toml: in de voettekst en in de adressen van style.css, thema.js en app.js.
 /// Door dat laatste haalt een browser of proxy met een cache na een update altijd de nieuwe bestanden op.
 fn index_html() -> String {
     include_str!("../static/index.html").replace("{{VERSIE}}", env!("CARGO_PKG_VERSION"))
@@ -265,6 +252,9 @@ async fn index() -> impl IntoResponse {
 }
 async fn css() -> impl IntoResponse {
     ([(CONTENT_TYPE, "text/css; charset=utf-8"), NO_CACHE], include_str!("../static/style.css"))
+}
+async fn thema() -> impl IntoResponse {
+    ([(CONTENT_TYPE, "text/javascript; charset=utf-8"), NO_CACHE], include_str!("../static/thema.js"))
 }
 async fn js() -> impl IntoResponse {
     ([(CONTENT_TYPE, "text/javascript; charset=utf-8"), NO_CACHE], include_str!("../static/app.js"))
@@ -285,42 +275,15 @@ async fn font(Path(name): Path<String>) -> Response {
     ([(CONTENT_TYPE, "font/woff2"), (CACHE_CONTROL, "public, max-age=604800")], bytes).into_response()
 }
 
-#[tokio::main]
-async fn main() {
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
-        .init();
-
-    let data = PathBuf::from(env::var("DATA_DIR").unwrap_or_else(|_| "./data".into()));
-    let covers = data.join("covers");
-    std::fs::create_dir_all(&covers).expect("kan DATA_DIR niet aanmaken");
-    // Tijdelijke export- en importbestanden; resten van een vorige keer opruimen.
-    let tmp = data.join("tmp");
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp).expect("kan map voor tijdelijke bestanden niet aanmaken");
-    let conn = db::init(&data.join("platenkast.db")).expect("database openen mislukt");
-
-    let token = env::var("DISCOGS_TOKEN").ok().filter(|t| !t.trim().is_empty());
-    if token.is_none() {
-        tracing::warn!("DISCOGS_TOKEN ontbreekt: zoeken en toevoegen via Discogs werkt pas als die is ingesteld");
-    }
-
-    let state = AppState {
-        db: Arc::new(Mutex::new(conn)),
-        discogs: Arc::new(discogs::Discogs::new(token)),
-        covers: covers.clone(),
-        tmp,
-        pending: Default::default(),
-        nacht: Arc::new(nacht::Nacht::uit_omgeving(&data)),
-    };
-    tokio::spawn(nacht::bewaak(state.clone()));
-
-    let app = Router::new()
+fn router(state: AppState) -> Router {
+    Router::new()
         .route("/", get(index))
         .route("/style.css", get(css))
+        .route("/thema.js", get(thema))
         .route("/app.js", get(js))
         .route("/zxing.min.js", get(zxing))
         .route("/fonts/{name}", get(font))
+        .route("/api/health", get(gezondheid::api_health))
         .route("/api/releases", get(api_list).post(api_add))
         .route("/api/releases/{id}", get(api_get).patch(api_patch).delete(api_delete))
         .route("/api/releases/{id}/cover", post(api_cover))
@@ -332,14 +295,59 @@ async fn main() {
         .route("/api/import/{id}", post(backup::api_apply).delete(backup::api_cancel))
         .route("/api/discogs/search", get(api_search))
         .route("/api/discogs/img", get(api_img))
-        .nest_service("/covers", ServeDir::new(covers))
+        .nest_service("/covers", ServeDir::new(&state.covers))
+        .layer(middleware::from_fn(fout::altijd_json))
+        .layer(middleware::from_fn(kop::beveiliging))
         .layer(TraceLayer::new_for_http())
-        .with_state(state);
+        .with_state(state)
+}
+
+/// Zet de mappen en de database klaar en start de server; een fout hier betekent dat de app niet kan draaien.
+async fn start() -> Result<(), String> {
+    let data = PathBuf::from(env::var("DATA_DIR").unwrap_or_else(|_| "./data".into()));
+    let map = |p: &PathBuf| std::fs::create_dir_all(p).map_err(|e| format!("map {} aanmaken mislukt: {e}", p.display()));
+    let covers = data.join("covers");
+    map(&covers)?;
+    // Tijdelijke export- en importbestanden; resten van een vorige keer opruimen.
+    let tmp = data.join("tmp");
+    let _ = std::fs::remove_dir_all(&tmp);
+    map(&tmp)?;
+    let nacht = nacht::Nacht::uit_omgeving(&data);
+    let conn = db::init(&data.join("platenkast.db"), nacht.dir())?;
+
+    let token = env::var("DISCOGS_TOKEN").ok().filter(|t| !t.trim().is_empty());
+    if token.is_none() {
+        tracing::warn!("DISCOGS_TOKEN ontbreekt: zoeken en toevoegen via Discogs werkt pas als die is ingesteld");
+    }
+
+    let state = AppState {
+        db: Arc::new(Mutex::new(conn)),
+        discogs: Arc::new(discogs::Discogs::new(token)),
+        covers,
+        tmp,
+        pending: Default::default(),
+        nacht: Arc::new(nacht),
+    };
+    tokio::spawn(nacht::bewaak(state.clone()));
 
     let bind = env::var("BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
-    let listener = tokio::net::TcpListener::bind(&bind).await.expect("poort in gebruik?");
-    tracing::info!("Platenkast luistert op http://{bind}");
-    axum::serve(listener, app).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(&bind).await.map_err(|e| format!("luisteren op {bind} mislukt: {e}"))?;
+    tracing::info!("Platenkast {} luistert op http://{bind}", env!("CARGO_PKG_VERSION"));
+    axum::serve(listener, router(state)).await.map_err(|e| format!("de webserver is gestopt: {e}"))
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+    match start().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!("Platenkast kan niet draaien: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]
@@ -349,6 +357,7 @@ mod tests {
         let html = super::index_html();
         assert!(html.contains(concat!("Platenkast versie ", env!("CARGO_PKG_VERSION"))));
         assert!(html.contains(concat!("/style.css?v=", env!("CARGO_PKG_VERSION"), "\"")));
+        assert!(html.contains(concat!("/thema.js?v=", env!("CARGO_PKG_VERSION"), "\"")));
         assert!(html.contains(concat!("/app.js?v=", env!("CARGO_PKG_VERSION"), "\"")));
         assert!(!html.contains("{{"));
     }

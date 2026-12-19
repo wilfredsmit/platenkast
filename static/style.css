@@ -11,7 +11,7 @@
   --band:var(--bg); --band-fg:var(--ink); /* app.js zet deze op de kleur van de hoes */
   --pad:clamp(20px,5vw,64px);
 }
-/* Donker: index.html zet data-theme voordat de pagina wordt getekend. De band volgt altijd de hoes. */
+/* Donker: thema.js zet data-theme voordat de pagina wordt getekend. De band volgt altijd de hoes. */
 :root[data-theme=dark]{
   color-scheme:dark;
   --bg:#141b2e; --ink:#eef2f8; --muted:#a9b4cc; --line:#313c59; --soft:#222c46; --blue:#a3b8ff; --bad:#ff9d93;
@@ -55,6 +55,7 @@ nav a{display:flex;align-items:center}
 .foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem 1.5rem;padding:20px var(--pad);
   border-top:1px solid var(--line);font-size:.94rem;color:var(--muted)}
 .foot a{color:inherit}
+#storing{flex:1 1 100%;color:var(--bad);font-weight:700}
 .foot .switch{color:var(--ink)}
 .foot .switch button{padding:0 14px}
 @media (max-width:759px){
@@ -77,6 +78,8 @@ nav a{display:flex;align-items:center}
 .cols>*{flex:1 1 320px;min-width:0}
 .cols>.wide{flex:3 1 420px}
 .cols>.side{flex:2 1 300px}
+.page.onder-band{padding-top:48px}
+p.uitleg{margin-bottom:20px}
 @media (max-width:480px){.cols>*,.cols>.wide,.cols>.side{flex-basis:100%}}
 .page>p:empty{display:none}
 h2+p{margin-top:8px}
