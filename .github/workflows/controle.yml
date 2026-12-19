@@ -41,7 +41,8 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends build-essential ca-certificates curl rustup shellcheck nodejs
-          rustup toolchain install --profile minimal -c clippy "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+          # De versie moet vooraan: -c neemt alles wat erachter staat als onderdeel.
+          rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal -c clippy
 
       - name: Scripts
         run: |
