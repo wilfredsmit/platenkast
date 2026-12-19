@@ -1,32 +1,30 @@
 #!/usr/bin/env bash
-# Draait BINNEN de Debian 13 LXC, als root. Opnieuw uitvoeren = updaten.
+# Installeert Platenkast op een schone Debian 13 (LXC of VM), als root. Opnieuw uitvoeren kan altijd.
+# Gebruik: [DISCOGS_TOKEN=xxxx] ./deploy/install.sh
 set -euo pipefail
-[ "$(id -u)" = 0 ] || { echo "Draai dit script als root." >&2; exit 1; }
 cd "$(dirname "$0")/.."
+# shellcheck source=deploy/lib.sh
+. deploy/lib.sh
+als_root
+# shellcheck disable=SC1091
+(. /etc/os-release && [ "${ID:-}" = debian ] && [ "${VERSION_ID:-}" = 13 ]) ||
+  stop_met "Platenkast is bedoeld voor Debian 13; dit is $(. /etc/os-release && echo "${PRETTY_NAME:-onbekend}")."
 
+if [ ! -f "$INSTELLINGEN" ] && [ -z "${DISCOGS_TOKEN:-}" ] && [ -t 0 ]; then
+  read -rp "Discogs-token (leeg laten om later in te vullen): " DISCOGS_TOKEN || true
+fi
+
+meld "benodigdheden installeren"
 apt-get update
-apt-get install -y --no-install-recommends build-essential ca-certificates
+apt-get install -y --no-install-recommends build-essential ca-certificates curl
 # Rust komt via rustup, in de versie uit rust-toolchain.toml. Een rustup die er al staat blijft in gebruik;
 # het Debian-pakket vervangt anders de oudere cargo en rustc van Debian.
 export PATH="${HOME:-/root}/.cargo/bin:$PATH"
 command -v rustup >/dev/null || apt-get install -y --no-install-recommends rustup
 rustup toolchain install --profile minimal "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)"
+
+meld "Platenkast bouwen (dit duurt enkele minuten)"
 cargo build --release --locked
 
-id platenkast &>/dev/null || useradd --system --home-dir /var/lib/platenkast --shell /usr/sbin/nologin platenkast
-install -d -o platenkast -g platenkast /var/lib/platenkast
-install -m 0755 target/release/platenkast /usr/local/bin/platenkast
-
-if [ ! -f /etc/platenkast.env ]; then
-  TOKEN="${DISCOGS_TOKEN:-}"
-  if [ -z "$TOKEN" ] && [ -t 0 ]; then
-    read -rp "Discogs-token (leeg laten om later in te vullen): " TOKEN || true
-  fi
-  ( umask 077; printf 'DISCOGS_TOKEN=%s\nBIND=0.0.0.0:8080\n' "$TOKEN" > /etc/platenkast.env )
-fi
-
-install -m 0644 deploy/platenkast.service /etc/systemd/system/platenkast.service
-systemctl daemon-reload
-systemctl enable platenkast
-systemctl restart platenkast
-echo "Klaar. Open http://$(hostname -I | awk '{print $1}'):8080"
+DISCOGS_TOKEN="${DISCOGS_TOKEN:-}" bash deploy/activeer.sh
+echo "Klaar. Open $(adres | sed "s/127\.0\.0\.1/$(hostname -I | awk '{print $1}')/") en kies meteen een wachtwoord."

@@ -1,0 +1,46 @@
+# Instellingen
+
+Alle instellingen staan in `/etc/platenkast.env`. De installatie maakt dat bestand één keer aan uit
+[`config/platenkast.example.env`](../config/platenkast.example.env); updates laten het ongemoeid. Na een wijziging:
+
+    systemctl restart platenkast
+
+| Instelling | Standaard | Betekenis |
+|---|---|---|
+| `DISCOGS_TOKEN` | leeg | nodig om te zoeken, toe te voegen en hoezen op te halen; de rest werkt ook zonder |
+| `BIND` | `0.0.0.0:8080` | luisteradres en poort |
+| `APP_NAME` | `Platenkast` | naam bovenaan de pagina en in het tabblad |
+| `RUST_LOG` | `info` | logniveau: `error`, `warn`, `info` of `debug` |
+| `DATA_DIR` | `/var/lib/platenkast` | map met de database en de hoezen |
+| `BACKUP_KEEP` | `5` | aantal automatische back-ups dat bewaard blijft; `0` zet ze uit |
+| `BACKUP_DIR` | `DATA_DIR/backups` | map voor de automatische back-ups en databasekopieën |
+| `DISCOGS_API_URL` | `https://api.discogs.com` | alleen voor tests |
+
+Start je het programma zelf, zonder service, dan is `DATA_DIR` standaard `./data`.
+
+Het bestand is alleen leesbaar voor root, omdat het Discogs-token erin staat. Het wachtwoord van de app staat hier niet
+in; dat staat als hash in de database.
+
+## Een andere map voor gegevens of back-ups
+
+De service mag alleen schrijven in `/var/lib/platenkast`. Geef een andere map daarom ook vrij. Voor back-ups op
+`/mnt/backup/platenkast`:
+
+1. Maak de map en geef die aan de app:
+
+       install -d -o platenkast -g platenkast -m 0750 /mnt/backup/platenkast
+
+2. Zet in `/etc/platenkast.env`: `BACKUP_DIR=/mnt/backup/platenkast`
+3. Draai `systemctl edit platenkast` en zet daarin:
+
+       [Service]
+       ReadWritePaths=/mnt/backup/platenkast
+
+4. Draai `systemctl restart platenkast`.
+
+In een unprivileged LXC moet een gekoppelde map op de host van de juiste (verschoven) gebruiker zijn.
+
+## De service aanpassen
+
+Gebruik altijd `systemctl edit platenkast`. Het bestand `/etc/systemd/system/platenkast.service` zelf wordt bij elke
+update vervangen. Had je dat toch aangepast, dan bewaart de update jouw versie als `/etc/platenkast.service-<datum>`.

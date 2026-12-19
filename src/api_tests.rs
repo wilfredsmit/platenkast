@@ -25,6 +25,7 @@ impl Server {
             pending: Default::default(),
             nacht: Arc::new(Nacht::uit_omgeving(dir.path())),
             slot: Default::default(),
+            naam: "Platenkast".into(),
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let basis = format!("http://{}", listener.local_addr().unwrap());

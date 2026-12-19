@@ -1,16 +1,21 @@
+# Wordt bij elke update vervangen. Eigen aanpassingen: systemctl edit platenkast
 [Unit]
 Description=Platenkast (muziekcollectie)
 After=network-online.target
 Wants=network-online.target
+# Lukt starten steeds niet, dan na tien keer stoppen met proberen. Daarna: systemctl reset-failed platenkast
+StartLimitIntervalSec=300
+StartLimitBurst=10
 
 [Service]
 User=platenkast
 Group=platenkast
-EnvironmentFile=/etc/platenkast.env
 Environment=DATA_DIR=/var/lib/platenkast
+EnvironmentFile=/etc/platenkast.env
 ExecStart=/usr/local/bin/platenkast
 Restart=on-failure
 RestartSec=3
+UMask=0027
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict

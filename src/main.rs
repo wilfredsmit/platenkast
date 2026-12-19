@@ -45,6 +45,8 @@ struct AppState {
     pending: backup::Pending,
     nacht: Arc<nacht::Nacht>,
     slot: Arc<login::Slot>,
+    /// Naam bovenaan de pagina, uit `APP_NAME`.
+    naam: Arc<str>,
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -274,14 +276,15 @@ async fn api_img(State(s): State<AppState>, Query(p): Query<ImgQ>) -> Res<Respon
 
 /// De pagina met het versienummer uit Cargo.toml: in de voettekst en in de adressen van style.css, thema.js en app.js.
 /// Door dat laatste haalt een browser of proxy met een cache na een update altijd de nieuwe bestanden op.
-fn index_html() -> String {
-    include_str!("../static/index.html").replace("{{VERSIE}}", env!("CARGO_PKG_VERSION"))
+fn index_html(naam: &str) -> String {
+    let naam = naam.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+    include_str!("../static/index.html").replace("{{VERSIE}}", env!("CARGO_PKG_VERSION")).replace("{{NAAM}}", &naam)
 }
 
 const NO_CACHE: (axum::http::HeaderName, &str) = (CACHE_CONTROL, "no-cache");
 
-async fn index() -> impl IntoResponse {
-    ([NO_CACHE], Html(index_html()))
+async fn index(State(s): State<AppState>) -> impl IntoResponse {
+    ([NO_CACHE], Html(index_html(&s.naam)))
 }
 async fn css() -> impl IntoResponse {
     ([(CONTENT_TYPE, "text/css; charset=utf-8"), NO_CACHE], include_str!("../static/style.css"))
@@ -392,6 +395,7 @@ async fn start() -> Result<(), String> {
         pending: Default::default(),
         nacht: Arc::new(nacht),
         slot: Default::default(),
+        naam: env::var("APP_NAME").ok().filter(|n| !n.trim().is_empty()).map_or("Platenkast".into(), |n| n.trim().into()),
     };
     tokio::spawn(nacht::bewaak(state.clone()));
 
@@ -432,11 +436,12 @@ async fn main() -> ExitCode {
 mod tests {
     #[test]
     fn versie_staat_op_de_pagina() {
-        let html = super::index_html();
+        let html = super::index_html("Jan <b> & Co");
         assert!(html.contains(concat!("Platenkast versie ", env!("CARGO_PKG_VERSION"))));
         assert!(html.contains(concat!("/style.css?v=", env!("CARGO_PKG_VERSION"), "\"")));
         assert!(html.contains(concat!("/thema.js?v=", env!("CARGO_PKG_VERSION"), "\"")));
         assert!(html.contains(concat!("/app.js?v=", env!("CARGO_PKG_VERSION"), "\"")));
+        assert!(html.contains("<title>Jan &lt;b&gt; &amp; Co</title>"));
         assert!(!html.contains("{{"));
     }
 }

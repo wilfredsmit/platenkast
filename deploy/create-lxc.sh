@@ -17,7 +17,7 @@ CORES="${CORES:-2}"
 pveam update >/dev/null
 TEMPLATE="$(pveam available --section system | awk '/debian-13-standard/ {print $2}' | sort -V | tail -1)"
 [ -n "$TEMPLATE" ] || { echo "Geen Debian 13-template gevonden via pveam" >&2; exit 1; }
-pveam list "$TEMPLATE_STORAGE" | grep -q "$TEMPLATE" || pveam download "$TEMPLATE_STORAGE" "$TEMPLATE"
+grep -q "$TEMPLATE" < <(pveam list "$TEMPLATE_STORAGE") || pveam download "$TEMPLATE_STORAGE" "$TEMPLATE"
 
 pct create "$CTID" "$TEMPLATE_STORAGE:vztmpl/$TEMPLATE" \
   --hostname "$CT_NAME" --ostype debian --unprivileged 1 --features nesting=1 \
