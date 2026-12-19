@@ -67,5 +67,20 @@ for (const [naam, width] of [['telefoon', 360], ['tablet', 820], ['computer', 14
     if (width >= 760) await page.getByRole('button', { name: 'Menu' }).click();
     await page.getByRole('navigation').getByRole('link', { name: 'Collectie' }).click();
     await expect(page.getByRole('heading', { name: 'Collectie', level: 1 })).toBeVisible();
+    // Export en beveiliging: op een telefoon in de voettekst, anders in het menu. Nooit op twee plekken.
+    for (const naam of ['Export en import', 'Beveiliging']) {
+      if (width >= 760) await page.getByRole('button', { name: 'Menu' }).click();
+      const link = page.getByRole('link', { name: naam });
+      await expect(link).toHaveCount(1);
+      await expect(page.getByRole(width >= 760 ? 'navigation' : 'contentinfo').getByRole('link', { name: naam })).toBeVisible();
+      await link.click();
+      await expect(page.getByRole('heading', { name: naam, level: 1 })).toBeVisible();
+      if (width >= 760) await expect(link).toBeHidden(); // het menu sluit
+    }
+    // Het logo brengt je naar de startpagina; de naam blijft ernaast staan.
+    const merk = page.getByRole('banner').getByRole('link', { name: 'Platenkast' });
+    expect(await merk.locator('img').evaluate((i) => i.complete && i.naturalWidth)).toBeGreaterThan(0);
+    await merk.click();
+    await expect(page.getByText('Uitgelicht')).toBeVisible();
   });
 }

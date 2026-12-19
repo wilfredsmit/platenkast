@@ -133,6 +133,20 @@ fn geen_inline_code() {
     assert!(!include_str!("../static/app.js").contains("style: '"));
 }
 
+/// Het logo staat ook op het inlogscherm, en een telefoon haalt het pictogram op zonder cookie.
+#[tokio::test]
+async fn logo_zonder_login() {
+    let s = Server::start().await;
+    let html = include_str!("../static/index.html");
+    for (naam, soort) in [("logo.webp", "image/webp"), ("tabblad.png", "image/png"), ("beginscherm.png", "image/png")] {
+        let pad = format!("/logo/{naam}");
+        assert!(html.contains(&format!("{pad}?v={{{{VERSIE}}}}")), "{pad} staat niet op de pagina");
+        let r = s.vraag(Method::GET, &pad, None).await;
+        assert_eq!((r.status().as_u16(), r.headers()["content-type"].to_str().unwrap()), (200, soort), "{pad}");
+    }
+    assert_eq!(s.vraag(Method::GET, "/logo/bestaat-niet.png", None).await.status(), 404);
+}
+
 /// Loopt alle adressen uit de beschrijving langs: alleen deze mogen zonder login.
 #[tokio::test]
 async fn alles_vraagt_om_een_login() {

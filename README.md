@@ -25,8 +25,8 @@ een wachtwoord. Voor zoeken en toevoegen is een gratis Discogs-token nodig.
 
 ## Export en import
 
-Via *Export en import*, onderaan elke pagina. De export is één zip met `collectie.json` (alle velden, notities en
-tracklists) en de map `hoezen/`. Je kiest zelf welke media meegaan.
+Via *Export en import*, in het menu rechtsboven (op een telefoon onderaan elke pagina).
+De export is één zip met `collectie.json` (alle velden, notities en tracklists) en de map `hoezen/`. Je kiest zelf welke media meegaan.
 
 Bij importeren zie je eerst wat er in het bestand staat; pas na bevestigen wordt er opgeslagen. Albums die
 je al hebt (zelfde Discogs-nummer) worden overgeslagen, tenzij je *Bestaande albums overschrijven* aanvinkt.
@@ -63,6 +63,7 @@ Pas een uitgebrachte migratie nooit meer aan.
 Onderaan elke pagina kies je tussen *Automatisch* (volgt je apparaat), *Licht* en *Donker*; de keuze geldt per browser.
 Het versienummer onderaan elke pagina komt bij het bouwen uit `version` in `Cargo.toml`.
 Het lettertype Familjen Grotesk is ingebouwd (SIL Open Font License, zie `static/fonts/OFL.txt`).
+Het logo staat in `static/logo/`: `logo.webp` voor de pagina, `beginscherm.png` voor telefoons en `tabblad.png` voor het browsertabblad.
 
 ## Licentie
 

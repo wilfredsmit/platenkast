@@ -200,7 +200,7 @@ fn open(m: &Method, pad: &str) -> bool {
         "/api/v1/login" => m != Method::DELETE,
         // Alleen het eerste wachtwoord; wijzigen gaat met PUT en vraagt wel een login.
         "/api/v1/wachtwoord" => m == Method::POST,
-        _ => pad.starts_with("/fonts/"),
+        _ => pad.starts_with("/fonts/") || pad.starts_with("/logo/"),
     }
 }
 

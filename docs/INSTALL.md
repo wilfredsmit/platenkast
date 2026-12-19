@@ -88,7 +88,7 @@ container, of met `update.sh <versie>` en een databasekopie uit de map met back-
 
 Elke nacht na 03:00 maakt Platenkast zelf een volledige export in `/var/lib/platenkast/backups`, maar alleen als er iets
 is gewijzigd. De laatste vijf blijven bewaard; een gemiste nacht wordt ingehaald. Downloaden en terugzetten gaat via
-*Export en import*, onderaan elke pagina.
+*Export en import*, in het menu rechtsboven (op een telefoon onderaan elke pagina).
 
 Deze back-ups staan op dezelfde schijf als de collectie. Neem de container of VM daarom ook mee in de back-up van
 Proxmox, of kies een andere map, zie [CONFIGURATION.md](CONFIGURATION.md).

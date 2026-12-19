@@ -5,12 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
 <title>{{NAAM}}</title>
+<link rel="icon" type="image/png" sizes="64x64" href="/logo/tabblad.png?v={{VERSIE}}">
+<link rel="apple-touch-icon" href="/logo/beginscherm.png?v={{VERSIE}}">
 <script src="/thema.js?v={{VERSIE}}"></script>
 <link rel="stylesheet" href="/style.css?v={{VERSIE}}">
 </head>
 <body>
 <header class="top">
-  <a class="brand" href="#/">{{NAAM}}</a>
+  <a class="brand" href="#/"><img src="/logo/logo.webp?v={{VERSIE}}" alt="" width="56" height="56">{{NAAM}}</a>
   <button class="menu" type="button" aria-label="Menu" aria-expanded="false" aria-controls="nav">
     <svg aria-hidden="true" viewBox="0 0 24 24"><path class="dicht" d="M3 6h18M3 12h18M3 18h18"/><path class="open" d="M5 5l14 14M19 5L5 19"/></svg>
   </button>
@@ -18,6 +20,8 @@
     <a href="#/" data-r="home"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>Start</a>
     <a href="#/collectie" data-r="collectie"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 4l4 16"/></svg>Collectie</a>
     <a href="#/toevoegen" data-r="toevoegen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Toevoegen</a>
+    <a class="extra" href="#/export" data-r="export"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Export en import</a>
+    <a class="extra" href="#/beveiliging" data-r="beveiliging"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Beveiliging</a>
   </nav>
 </header>
 <main id="app"></main>

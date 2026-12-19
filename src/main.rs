@@ -311,6 +311,16 @@ async fn font(Path(name): Path<String>) -> Response {
     ([(CONTENT_TYPE, "font/woff2"), (CACHE_CONTROL, "public, max-age=604800")], bytes).into_response()
 }
 
+async fn logo(Path(name): Path<String>) -> Response {
+    let (soort, bytes): (&str, &'static [u8]) = match name.as_str() {
+        "logo.webp" => ("image/webp", include_bytes!("../static/logo/logo.webp")),
+        "tabblad.png" => ("image/png", include_bytes!("../static/logo/tabblad.png")),
+        "beginscherm.png" => ("image/png", include_bytes!("../static/logo/beginscherm.png")),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([(CONTENT_TYPE, soort), (CACHE_CONTROL, "public, max-age=604800")], bytes).into_response()
+}
+
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Platenkast", license(name = "GPL-3.0", identifier = "GPL-3.0-only"),
@@ -357,6 +367,7 @@ fn router(state: AppState) -> Router {
         .route("/app.js", get(js))
         .route("/zxing.min.js", get(zxing))
         .route("/fonts/{name}", get(font))
+        .route("/logo/{name}", get(logo))
         .nest_service("/covers", ServeDir::new(&state.covers))
         .layer(middleware::from_fn_with_state(state.clone(), login::bewaak))
         .layer(middleware::from_fn(fout::altijd_json))

@@ -975,7 +975,7 @@ function route() {
   if (gesloten) return;
   const path = location.hash.replace(/^#\/?/, '').split('?')[0];
   const [first, arg] = path.split('/');
-  const key = first === 'release' || first === 'export' || first === 'beveiliging' ? 'collectie' : first || 'home';
+  const key = first === 'release' ? 'collectie' : first || 'home';
   document.querySelectorAll('nav a').forEach((a) => a.dataset.r === key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   window.scrollTo(0, 0);
   if (first && first !== 'release') setBand(null);

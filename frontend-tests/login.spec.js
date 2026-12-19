@@ -7,6 +7,7 @@ test.describe('eerste bezoek', () => {
     await page.goto('/');
     await expect(page.getByRole('heading', { name: 'Kies een wachtwoord' })).toBeVisible();
     await expect(page.getByRole('link', { name: 'Export en import' })).toBeHidden();
+    await expect.poll(() => page.locator('.brand img').evaluate((i) => i.naturalWidth), 'logo zonder login').toBeGreaterThan(0);
     const knop = page.getByRole('button', { name: 'Wachtwoord instellen' });
     const vul = async (a, b) => {
       await page.getByLabel('Wachtwoord', { exact: true }).fill(a);
