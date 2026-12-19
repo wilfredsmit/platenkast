@@ -284,9 +284,14 @@ function listView(all, pick, current) {
   input.value = st.q;
   const info = h('p', { class: 'muted', role: 'status' });
   const body = h('div');
-  const more = h('button', { class: 'btn ghost', type: 'button', hidden: true, onclick: () => load(false) }, 'Meer laden');
+  /* Alleen zichtbaar als laden mislukt; normaal komt de volgende lading vanzelf bij het scrollen. */
+  let opnieuw = false;
+  const more = h('button', { class: 'btn ghost', type: 'button', hidden: true, onclick: () => load(opnieuw) }, 'Opnieuw proberen');
+  const bezig = h('p', { class: 'muted', hidden: true }, 'Laden…');
+  const onder = h('div', null, bezig, more);
   const end = h('span', { class: 'end' });
-  const nearEnd = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(false); }, { root: body, rootMargin: '0px 600px' });
+  const nearEnd = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(false); },
+    all ? { rootMargin: '0px 0px 1500px' } : { root: body, rootMargin: '0px 600px' }); // ruim voordat het einde in beeld is
 
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter op medium' });
   async function drawChips() {
@@ -345,6 +350,9 @@ function listView(all, pick, current) {
     if (!reset && (st.busy || st.items.length >= st.total)) return;
     const mine = reset ? ++st.turn : st.turn;
     st.busy = true;
+    more.hidden = true;
+    bezig.hidden = reset;
+    nearEnd.disconnect();
     try {
       const d = await api('/releases?' + new URLSearchParams({ q: st.q, medium: st.medium, sort: st.sort, limit: aantal, offset: reset ? 0 : st.items.length }));
       if (mine !== st.turn) return; // er is intussen een nieuwe zoekopdracht gestart
@@ -352,16 +360,15 @@ function listView(all, pick, current) {
       st.items.push(...d.items);
       st.total = d.total;
       draw(d.items);
-      more.hidden = !all || st.items.length >= st.total;
       info.textContent = st.total ? (all || st.q ? uitgaven(st.total) : '')
         : st.q || st.medium ? 'Niets gevonden. Pas je zoekwoord of filter aan.' : 'Nog niets in je collectie.';
-    } catch (e) { if (mine === st.turn) fail(e); }
-    finally {
-      if (mine === st.turn) {
-        st.busy = false;
-        // Opnieuw waarnemen: is het einde van de plank nog in beeld, dan komt de volgende lading er meteen bij.
-        if (!all) { nearEnd.disconnect(); if (st.items.length < st.total) nearEnd.observe(end); }
-      }
+      // Opnieuw waarnemen: is het einde nog steeds dichtbij, dan komt de volgende lading er meteen bij.
+      if (st.items.length < st.total) nearEnd.observe(all ? onder : end);
+    } catch (e) {
+      // Niet vanzelf opnieuw proberen, anders blijft de pagina het bij een storing eindeloos doen.
+      if (mine === st.turn) { fail(e); opnieuw = reset; more.hidden = false; }
+    } finally {
+      if (mine === st.turn) { st.busy = false; bezig.hidden = true; }
     }
   }
   let t;
@@ -374,7 +381,7 @@ function listView(all, pick, current) {
     h('div', { class: 'tools' },
       h('label', { class: 'searchbox' }, svg('', '0 0 24 24', '<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>'), input),
       chips, sorteer, views, formaat),
-    info, body, h('div', null, more));
+    info, body, onder);
   wrap.mark = mark;
   const chipsKlaar = drawChips();
   (async () => {
