@@ -214,17 +214,162 @@ function spine(r, onclick) {
   inView.observe(e);
   return e;
 }
-const tracklist = (tracks) =>
+const tracklist = (tracks, r) =>
   h('ol', { class: 'tracks' }, tracks.map((t) =>
     h('li', null,
       h('span', { class: 'pos' }, t.position),
       h('span', { class: 't' }, t.title, t.artist ? ' – ' + t.artist : null),
-      h('span', { class: 'dur' }, t.duration))));
+      h('span', { class: 'dur' }, t.duration),
+      r && speelknop(t, r))));
 const heading = (r) => [
   h('div', null,
     h('p', { class: 'artist' }, r.artist),
     h('h1', { class: r.title.length > 28 ? 'long' : null }, r.title)),
   h('p', null, h('strong', null, SHORT[r.medium] || r.medium), facts(r) ? ', ' + facts(r) : null)];
+
+/* ---------- Apple Music ---------- */
+/* De speler staat buiten #app, zodat de muziek doorspeelt terwijl je verder bladert. */
+let speelt = null; // ID van het nummer of album in de speler
+function sluitSpeler() {
+  const el = document.getElementById('speler');
+  el.hidden = true;
+  el.replaceChildren();
+  speelt = null;
+  document.body.classList.remove('speelt');
+  merkSpelend();
+}
+function merkSpelend() {
+  document.querySelectorAll('[data-apple]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.apple) === speelt)));
+}
+/* `url` komt van de server: een nummer (met ?i=) of een heel album. */
+function speel(id, url, titel) {
+  const bron = new URL(url), album = !bron.searchParams.has('i');
+  bron.host = 'embed.music.apple.com';
+  bron.searchParams.set('theme', document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light');
+  // Steeds een nieuw kader: een ander adres in hetzelfde kader zou de terugknop van de browser in de war brengen.
+  const kader = h('iframe', { src: bron.href, title: 'Apple Music: ' + titel, class: album ? 'album' : null, allow: 'autoplay *; encrypted-media *; clipboard-write',
+    sandbox: 'allow-forms allow-popups allow-same-origin allow-scripts allow-storage-access-by-user-activation allow-top-navigation-by-user-activation' });
+  const el = document.getElementById('speler');
+  el.replaceChildren(h('div', { class: 'balk' },
+    h('a', { href: url, target: '_blank', rel: 'noopener' }, 'Open in Apple Music'),
+    h('button', { class: 'btn small ghost', type: 'button', onclick: sluitSpeler }, 'Sluiten')),
+  window.isSecureContext ? '' : h('p', null, 'Hele nummers spelen alleen via je https-adres. Hier hoor je hooguit een fragment.'), kader);
+  el.hidden = false;
+  document.body.classList.add('speelt');
+  speelt = id;
+  merkSpelend();
+}
+const speelknop = (t, r) => t.apple
+  ? h('button', { class: 'speel', type: 'button', 'aria-label': t.title + ' afspelen', title: 'Afspelen met Apple Music', 'data-apple': t.apple.id,
+    'aria-pressed': String(t.apple.id === speelt), onclick: () => speel(t.apple.id, t.apple.url, t.title) }, svg('', '0 0 24 24', '<path d="M8 5v14l11-7z"/>'))
+  : h('span', { class: 'speel', title: r.apple ? 'Niet gevonden op Apple Music' : null });
+const nummers = (n) => n + (n === 1 ? ' nummer' : ' nummers');
+
+/* De nummers van een album, met daarboven wat er op Apple Music is gevonden. */
+function nummerDeel(r) {
+  const lijst = h('div', { class: 'full' });
+  const stand = h('div', { class: 'full apple', 'aria-live': 'polite' });
+  const pad = '/releases/' + r.id + '/apple';
+  let kiest = false, aan = true;
+  const el = h('section', { class: 'wide stack' }, h('h2', null, 'Nummers'), stand, lijst);
+
+  function neem(v) { r.apple = v.apple; r.tracks = v.tracks || []; teken(); }
+  const knop = (tekst, cls, doe) => h('button', { class: 'btn small ' + cls, type: 'button', onclick: async (ev) => {
+    const b = ev.currentTarget;
+    b.disabled = true;
+    try { await doe(); } catch (e) { fail(e); }
+    b.disabled = false;
+  } }, tekst);
+  const stuur = (method, body) => api(pad, { method, body: body && JSON.stringify(body) });
+  const kies = (album_id) => async () => { const v = await stuur('PUT', { album_id }); kiest = false; neem(v); };
+
+  function keuze() {
+    const input = h('input', { type: 'text', id: 'applezoek', autocomplete: 'off', placeholder: 'Artiest en titel, of plak een link' });
+    const uit = h('div', { class: 'hits' });
+    async function zoek(ev) {
+      ev?.preventDefault();
+      uit.replaceChildren(h('p', { class: 'muted' }, 'Zoeken op Apple Music…'));
+      try {
+        const v = await api(pad + '?' + new URLSearchParams({ q: input.value.trim() }));
+        uit.replaceChildren(...v.length ? v.map((k) => h('div', { class: 'hit' },
+          h('div', { class: 'what' }, h('b', null, k.titel), h('small', null, [k.artiest, k.jaar, nummers(k.aantal)].filter(Boolean).join(', ')),
+            h('a', { href: k.url, target: '_blank', rel: 'noopener' }, 'Bekijk op Apple Music')),
+          h('div', { class: 'acts' }, knop('Kies', '', kies(k.album_id))))) : [h('p', null, 'Niets gevonden. Probeer minder of andere woorden.')]);
+      } catch (e) { uit.replaceChildren(); fail(e); }
+    }
+    zoek();
+    return h('div', { class: 'panel' },
+      h('form', { class: 'ask', onsubmit: zoek }, h('div', { class: 'field' }, h('label', { for: 'applezoek' }, 'Album op Apple Music'), input),
+        h('button', { class: 'btn', type: 'submit' }, 'Zoeken')), uit,
+      h('div', { class: 'row' },
+        r.apple && r.apple.stand !== 'niets' && knop('Niet koppelen', 'ghost', async () => { const v = await stuur('DELETE'); kiest = false; neem(v); }),
+        knop('Annuleren', 'ghost', async () => { kiest = false; teken(); })));
+  }
+
+  function teken() {
+    const a = r.apple, n = r.tracks.filter((t) => t.apple).length;
+    const anders = (tekst) => knop(tekst, 'ghost', async () => { kiest = true; teken(); });
+    const album = (cls) => a.url && knop('Speel album', cls, async () => speel(a.album_id, a.url, a.titel));
+    const deel = n + ' van de ' + nummers(r.tracks.length);
+    stand.replaceChildren(...(!aan && !a ? [] : kiest ? [keuze()]
+      : !a ? [h('p', { class: 'muted' }, 'Wordt nog opgezocht op Apple Music.')]
+      : a.stand === 'controleren' ? [h('div', { class: 'panel' },
+        h('p', null, 'Is dit hetzelfde album op Apple Music? ', h('b', null, a.titel), ' van ' + a.artiest + (r.tracks.length ? '. Gevonden: ' + deel + '.' : '.')),
+        h('div', { class: 'row' }, knop('Ja, klopt', '', kies(a.album_id)), anders('Ander album'), album('ghost')))]
+      : a.stand === 'gevonden' ? [h('div', { class: 'row' }, album(''), anders('Koppeling wijzigen'),
+        n < r.tracks.length && h('span', { class: 'muted' }, deel + ' gevonden'))]
+      : [h('div', { class: 'row' }, h('span', { class: 'muted' }, n ? 'Album niet gevonden op Apple Music, wel ' + deel + '.' : 'Niet gevonden op Apple Music.'), anders('Zelf zoeken'))]));
+    lijst.replaceChildren(r.tracks.length ? tracklist(r.tracks, a && r) : h('p', { class: 'muted' }, 'Van deze uitgave zijn geen nummers bekend.'));
+  }
+  teken();
+  (async () => {
+    if (r.apple) return;
+    try { aan = (await api('/apple')).aan; } catch { return; }
+    if (!aan) return teken();
+    while (!r.apple) {
+      await new Promise((ok) => setTimeout(ok, 4000));
+      if (!el.isConnected) return;
+      if (document.hidden || kiest) continue;
+      try { const v = await api('/releases/' + r.id); if (v.apple && !r.apple && !kiest) neem(v); } catch { /* volgende keer weer */ }
+    }
+  })();
+  return el;
+}
+
+/* Voortgang van het opzoeken, en wat je zelf kunt nakijken. */
+async function viewApple() {
+  const box = h('div', { class: 'stack' });
+  app.replaceChildren(h('div', { class: 'page' },
+    h('div', { class: 'title' }, h('h1', null, 'Apple Music')), box));
+  let vorige = '';
+  while (box.isConnected) {
+    if (!document.hidden) {
+      try {
+        const d = await api('/apple'), tekst = JSON.stringify(d);
+        if (tekst !== vorige) { vorige = tekst; teken(d); }
+      } catch (e) { if (!vorige) box.replaceChildren(h('p', null, e.message)); }
+    }
+    await new Promise((ok) => setTimeout(ok, 5000));
+  }
+  function teken(d) {
+    if (!d.aan) return box.replaceChildren(h('p', null, 'De koppeling met Apple Music staat uit op de server.'));
+    const wacht = d.albums - d.gevonden - d.controleren - d.niets;
+    const groep = (stand, kop, uitleg) => {
+      const v = d.nakijken.filter((i) => i.stand === stand);
+      return v.length ? h('section', { class: 'full' }, h('h2', null, kop + ' (' + v.length + ')'), h('p', { class: 'muted' }, uitleg),
+        h('ul', { class: 'nakijken' }, v.map((i) => h('li', null,
+          h('a', { href: '#/release/' + i.id }, i.title), h('span', null, i.artist + ' (' + (SHORT[i.medium] || i.medium) + ')'),
+          h('span', { class: 'muted' }, i.nummers_gevonden + ' van ' + nummers(i.nummers)))))) : '';
+    };
+    box.replaceChildren(
+      h('p', null, h('b', null, d.nummers_gevonden), ' van de ' + nummers(d.nummers) + ' kun je afspelen. ' + d.gevonden + ' van de ' + albums(d.albums) + ' gevonden.'),
+      d.fout ? h('p', { class: 'error' }, d.fout + '. Het opzoeken gaat vanzelf verder.')
+        : wacht || d.los ? h('p', { class: 'muted' }, 'Opzoeken is bezig: nog ' + (wacht ? albums(wacht) : 'losse nummers van ' + albums(d.los)) + '. Je kunt deze pagina gewoon verlaten.')
+        : h('p', { class: 'muted' }, 'Alles is opgezocht. Nieuwe platen volgen vanzelf.'),
+      groep('controleren', 'Controleren', 'Deze lijken erop, maar niet genoeg om zeker te zijn. Open het album om te bevestigen.'),
+      groep('niets', 'Album niet gevonden', 'Niet alles staat op Apple Music. Losse nummers kunnen wel gevonden zijn.'));
+  }
+}
 
 /* ---------- start ---------- */
 async function viewHome() {
@@ -664,9 +809,7 @@ async function viewRelease(id) {
     app.replaceChildren(
       h('section', { class: 'band' }, kop),
       h('div', { class: 'page onder-band' }, h('div', { class: 'cols' },
-        h('section', { class: 'wide stack' },
-          h('h2', null, 'Nummers'),
-          r.tracks.length ? h('div', { class: 'full' }, tracklist(r.tracks)) : h('p', { class: 'muted' }, 'Van deze uitgave zijn geen nummers bekend.')),
+        nummerDeel(r),
         h('section', { class: 'side stack' },
           h('h2', null, 'Jouw exemplaar'),
           h('div', { class: 'field full' }, h('label', { for: 'medium' }, 'Medium'), sel),
@@ -910,6 +1053,7 @@ function sluit(titel, uitleg, form) {
   gesloten = true;
   document.body.classList.add('gesloten');
   document.querySelector('.scanner')?.remove();
+  sluitSpeler();
   setBand(null);
   app.replaceChildren(h('div', { class: 'page' },
     h('div', { class: 'title' }, h('h1', null, titel), h('p', { class: 'muted' }, uitleg)), form));
@@ -982,6 +1126,7 @@ function route() {
   if (first === 'collectie') viewCollection();
   else if (first === 'toevoegen') viewAdd();
   else if (first === 'export') viewExport();
+  else if (first === 'apple') viewApple();
   else if (first === 'beveiliging') viewBeveiliging();
   else if (first === 'release' && arg) viewRelease(arg);
   else viewHome();

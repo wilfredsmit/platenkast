@@ -38,13 +38,15 @@ project mee; de instellingen staan bovenin dat script.
 1. Open `http://<ip-adres>:8080` **en kies meteen een wachtwoord**. Wie de app als eerste opent, kiest het.
 2. Zet je Discogs-token in `/etc/platenkast.env` (discogs.com, Settings, Developers, *Generate new token*) en draai
    `systemctl restart platenkast`.
-3. Zet er een reverse proxy met HTTPS voor, zie hieronder.
+3. Staat je Apple Music-abonnement niet in Nederland, zet dan ook `APPLE_LAND` in dat bestand, of `uit` als je het niet
+   gebruikt.
+4. Zet er een reverse proxy met HTTPS voor, zie hieronder.
 
 De installatie zet geen firewall aan. Gebruik je er een, open dan poort 8080 alleen voor je eigen netwerk of proxy.
 
 ## Reverse proxy en HTTPS
 
-Voor live scannen met de camera is HTTPS nodig; een foto van een barcode werkt ook zonder. Voor nginx:
+Voor live scannen met de camera en voor hele nummers van Apple Music is HTTPS nodig; een foto van een barcode werkt ook zonder. Voor nginx:
 
     location / {
         proxy_pass http://<ip-adres>:8080;

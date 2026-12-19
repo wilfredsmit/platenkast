@@ -20,6 +20,7 @@
     <a href="#/" data-r="home"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/></svg>Start</a>
     <a href="#/collectie" data-r="collectie"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 4v16M10 4v16M15 4l4 16"/></svg>Collectie</a>
     <a href="#/toevoegen" data-r="toevoegen"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Toevoegen</a>
+    <a class="extra" href="#/apple" data-r="apple"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 18V6l11-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/></svg>Apple Music</a>
     <a class="extra" href="#/export" data-r="export"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 20V5M4 9l4-4 4 4M16 4v15M12 15l4 4 4-4"/></svg>Export en import</a>
     <a class="extra" href="#/beveiliging" data-r="beveiliging"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Beveiliging</a>
   </nav>
@@ -33,9 +34,11 @@
     <button type="button" data-v="light">Licht</button>
     <button type="button" data-v="dark">Donker</button>
   </div>
+  <a href="#/apple">Apple Music</a>
   <a href="#/export">Export en import</a>
   <a href="#/beveiliging">Beveiliging</a>
 </footer>
+<section id="speler" aria-label="Speler" hidden></section>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="/app.js?v={{VERSIE}}"></script>
 </body>

@@ -1,4 +1,4 @@
-use crate::{migratie, zoek};
+use crate::{apple, migratie, zoek};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -6,10 +6,42 @@ use std::path::Path;
 #[derive(Serialize, Deserialize, Clone, Default, Debug, utoipa::ToSchema)]
 #[serde(default)]
 pub struct Track {
+    #[serde(skip)]
+    pub id: i64,
     pub position: String,
     pub title: String,
     pub duration: String,
     pub artist: String,
+    /// Dit nummer op Apple Music; ontbreekt als het niet is gevonden.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apple: Option<AppleNummer>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default, Debug, utoipa::ToSchema)]
+#[serde(default)]
+pub struct AppleNummer {
+    pub id: i64,
+    pub album_id: i64,
+    #[serde(skip_deserializing)]
+    pub url: String,
+}
+
+/// Wat er op Apple Music bij een album is gevonden.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, utoipa::ToSchema)]
+#[serde(default)]
+pub struct AppleAlbum {
+    /// `gevonden`, `controleren` (een voorstel) of `niets`; losse nummers kunnen ook bij `niets` gevonden zijn.
+    pub stand: String,
+    pub album_id: Option<i64>,
+    pub titel: String,
+    pub artiest: String,
+    pub land: String,
+    /// Door jou gekozen of bevestigd.
+    pub handmatig: bool,
+    /// De nummers die op het album ontbraken zijn ook los gezocht.
+    pub los_gezocht: bool,
+    #[serde(skip_deserializing)]
+    pub url: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Default, Debug, utoipa::ToSchema)]
@@ -33,6 +65,9 @@ pub struct Release {
     pub added_at: String,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<Track>,
+    /// Ontbreekt in lijsten, en zolang het album nog niet is opgezocht.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub apple: Option<AppleAlbum>,
 }
 
 #[derive(Default, Debug)]
@@ -102,20 +137,51 @@ fn map(r: &Row) -> rusqlite::Result<Release> {
         notes: r.get(14)?,
         added_at: r.get(15)?,
         tracks: vec![],
+        apple: None,
     })
 }
 
 fn with_tracks(c: &Connection, mut rel: Release) -> rusqlite::Result<Release> {
+    rel.apple = c
+        .query_row(
+            "SELECT stand, album_id, titel, artiest, land, handmatig, los_gezocht FROM apple_albums WHERE release_id = ?1",
+            [rel.id],
+            |r| {
+                let (album_id, land): (Option<i64>, String) = (r.get(1)?, r.get(4)?);
+                Ok(AppleAlbum {
+                    stand: r.get(0)?,
+                    titel: r.get(2)?,
+                    artiest: r.get(3)?,
+                    handmatig: r.get(5)?,
+                    los_gezocht: r.get(6)?,
+                    url: album_id.map(|a| apple_url(&land, a, None)),
+                    album_id,
+                    land,
+                })
+            },
+        )
+        .optional()?;
+    let land = rel.apple.as_ref().map_or("", |a| &a.land);
     let mut st = c.prepare(
-        "SELECT position, title, duration, artist FROM tracks WHERE release_id = ?1 ORDER BY id",
+        "SELECT t.id, position, title, duration, artist, apple_id, album_id \
+         FROM tracks t LEFT JOIN apple_tracks a ON a.track_id = t.id WHERE release_id = ?1 ORDER BY t.id",
     )?;
     rel.tracks = st
         .query_map([rel.id], |r| {
+            let nummer: Option<i64> = r.get(5)?;
             Ok(Track {
-                position: r.get(0)?,
-                title: r.get(1)?,
-                duration: r.get(2)?,
-                artist: r.get(3)?,
+                id: r.get(0)?,
+                position: r.get(1)?,
+                title: r.get(2)?,
+                duration: r.get(3)?,
+                artist: r.get(4)?,
+                apple: match nummer.filter(|_| !land.is_empty()) {
+                    Some(id) => {
+                        let album_id = r.get(6)?;
+                        Some(AppleNummer { id, album_id, url: apple_url(land, album_id, Some(id)) })
+                    }
+                    None => None,
+                },
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -235,7 +301,10 @@ fn insert_tracks(c: &Connection, id: i64, tracks: &[Track]) -> rusqlite::Result<
         "INSERT INTO tracks (release_id, position, title, duration, artist) VALUES (?1, ?2, ?3, ?4, ?5)",
     )?;
     for t in tracks {
-        st.execute(params![id, t.position, t.title, t.duration, t.artist])?;
+        let track = st.insert(params![id, t.position, t.title, t.duration, t.artist])?;
+        if let Some(a) = t.apple.as_ref().filter(|a| apple::bruikbaar_nummer(a)) {
+            apple_nummer(c, track, a.id, a.album_id)?;
+        }
     }
     Ok(())
 }
@@ -285,6 +354,7 @@ pub fn restore(c: &Connection, r: &Release) -> rusqlite::Result<i64> {
     )?;
     let id = c.last_insert_rowid();
     insert_tracks(c, id, &r.tracks)?;
+    apple_uit_export(c, id, r)?;
     Ok(id)
 }
 
@@ -303,6 +373,7 @@ pub fn replace(c: &Connection, id: i64, r: &Release) -> rusqlite::Result<Option<
     )?;
     c.execute("DELETE FROM tracks WHERE release_id = ?1", [id])?;
     insert_tracks(c, id, &r.tracks)?;
+    apple_uit_export(c, id, r)?;
     Ok(old)
 }
 
@@ -322,4 +393,163 @@ pub fn update(c: &Connection, id: i64, medium: Option<&str>, notes: Option<&str>
         "UPDATE releases SET medium = COALESCE(?2, medium), notes = COALESCE(?3, notes) WHERE id = ?1",
         params![id, medium, notes],
     )
+}
+
+/* ---------- Apple Music ---------- */
+
+pub fn apple_url(land: &str, album: i64, nummer: Option<i64>) -> String {
+    let basis = format!("https://music.apple.com/{land}/album/{album}");
+    nummer.map_or(basis.clone(), |n| format!("{basis}?i={n}"))
+}
+
+/// Uitkomst van het opzoeken van één album.
+#[derive(Default)]
+pub struct Koppeling {
+    pub stand: &'static str,
+    /// ID, titel en artiest op Apple Music.
+    pub album: Option<(i64, String, String)>,
+    /// Eigen nummer, nummer bij Apple, album bij Apple.
+    pub nummers: Vec<(i64, i64, i64)>,
+    pub handmatig: bool,
+}
+
+/// Het volgende album om op te zoeken, het nieuwste eerst. `true`: het album zelf; `false`: alleen de ontbrekende nummers.
+pub fn apple_volgende(c: &Connection, willekeurig: bool) -> rusqlite::Result<Option<(Release, bool)>> {
+    for (nieuw, waar) in [
+        (true, "id NOT IN (SELECT release_id FROM apple_albums)"),
+        (false, "id IN (SELECT release_id FROM apple_albums WHERE los_gezocht = 0 AND stand <> 'controleren')"),
+    ] {
+        let volgorde = if willekeurig { "RANDOM()" } else { "id DESC" };
+        let id: Option<i64> =
+            c.query_row(&format!("SELECT id FROM releases WHERE {waar} ORDER BY {volgorde} LIMIT 1"), [], |r| r.get(0)).optional()?;
+        if let Some(r) = id.map(|i| get(c, i)).transpose()?.flatten() {
+            return Ok(Some((r, nieuw)));
+        }
+    }
+    Ok(None)
+}
+
+/// Bewaart een uitkomst. Zonder `vervang` blijft staan wat er intussen al is gekozen. Is het album of een nummer
+/// intussen verdwenen, dan verandert er niets en komt het vanzelf opnieuw aan de beurt.
+pub fn apple_bewaar(c: &mut Connection, id: i64, land: &str, k: &Koppeling, vervang: bool) -> rusqlite::Result<()> {
+    let tx = c.transaction()?;
+    let klopt: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM releases WHERE id = ?1)", [id], |r| r.get(0))?;
+    let bezet: bool = tx.query_row("SELECT EXISTS (SELECT 1 FROM apple_albums WHERE release_id = ?1)", [id], |r| r.get(0))?;
+    if !klopt || (bezet && !vervang) {
+        return Ok(());
+    }
+    apple_wis(&tx, id)?;
+    let (album, titel, artiest) = k.album.as_ref().map_or((None, "", ""), |(i, t, a)| (Some(i), t, a));
+    tx.execute(
+        "INSERT INTO apple_albums (release_id, stand, album_id, titel, artiest, land, handmatig) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![id, k.stand, album, titel, artiest, land, k.handmatig],
+    )?;
+    for (track, nummer, album) in &k.nummers {
+        if apple_nummer(&tx, *track, *nummer, *album)? == 0 {
+            return Ok(());
+        }
+    }
+    tx.commit()
+}
+
+/// Geeft 0 terug als het eigen nummer niet meer bestaat.
+pub fn apple_nummer(c: &Connection, track: i64, nummer: i64, album: i64) -> rusqlite::Result<usize> {
+    c.execute(
+        "INSERT OR REPLACE INTO apple_tracks (track_id, apple_id, album_id) SELECT id, ?2, ?3 FROM tracks WHERE id = ?1",
+        params![track, nummer, album],
+    )
+}
+
+pub fn apple_los_gezocht(c: &Connection, id: i64) -> rusqlite::Result<usize> {
+    c.execute("UPDATE apple_albums SET los_gezocht = 1 WHERE release_id = ?1", [id])
+}
+
+pub fn apple_bevestig(c: &Connection, id: i64) -> rusqlite::Result<usize> {
+    c.execute("UPDATE apple_albums SET stand = 'gevonden', handmatig = 1 WHERE release_id = ?1", [id])
+}
+
+/// Vergeet de koppeling; het album komt daarna opnieuw aan de beurt.
+pub fn apple_wis(c: &Connection, id: i64) -> rusqlite::Result<()> {
+    c.execute("DELETE FROM apple_tracks WHERE track_id IN (SELECT id FROM tracks WHERE release_id = ?1)", [id])?;
+    c.execute("DELETE FROM apple_albums WHERE release_id = ?1", [id])?;
+    Ok(())
+}
+
+fn apple_uit_export(c: &Connection, id: i64, r: &Release) -> rusqlite::Result<()> {
+    let Some(a) = r.apple.as_ref().filter(|a| apple::bruikbaar(a)) else { return apple_wis(c, id) };
+    c.execute(
+        "INSERT OR REPLACE INTO apple_albums (release_id, stand, album_id, titel, artiest, land, handmatig, los_gezocht) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![id, a.stand, a.album_id, a.titel, a.artiest, a.land, a.handmatig, a.los_gezocht],
+    )?;
+    Ok(())
+}
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct AppleTelling {
+    albums: i64,
+    gevonden: i64,
+    controleren: i64,
+    niets: i64,
+    nummers: i64,
+    nummers_gevonden: i64,
+    /// Albums waarvan nog losse nummers worden gezocht.
+    los: i64,
+}
+
+pub fn apple_telling(c: &Connection) -> rusqlite::Result<AppleTelling> {
+    c.query_row(
+        "SELECT (SELECT COUNT(*) FROM releases), COUNT(*) FILTER (WHERE stand = 'gevonden'), \
+         COUNT(*) FILTER (WHERE stand = 'controleren'), COUNT(*) FILTER (WHERE stand = 'niets'), \
+         (SELECT COUNT(*) FROM tracks), (SELECT COUNT(*) FROM apple_tracks), \
+         COUNT(*) FILTER (WHERE los_gezocht = 0 AND stand <> 'controleren') FROM apple_albums",
+        [],
+        |r| {
+            Ok(AppleTelling {
+                albums: r.get(0)?,
+                gevonden: r.get(1)?,
+                controleren: r.get(2)?,
+                niets: r.get(3)?,
+                nummers: r.get(4)?,
+                nummers_gevonden: r.get(5)?,
+                los: r.get(6)?,
+            })
+        },
+    )
+}
+
+/// Een album om na te kijken.
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct AppleItem {
+    id: i64,
+    artist: String,
+    title: String,
+    medium: String,
+    stand: String,
+    nummers: i64,
+    nummers_gevonden: i64,
+}
+
+/// Alles wat niet of niet zeker is gevonden, behalve wat je zelf hebt losgekoppeld.
+pub fn apple_nakijken(c: &Connection) -> rusqlite::Result<Vec<AppleItem>> {
+    let mut st = c.prepare(
+        "SELECT r.id, r.artist, r.title, r.medium, a.stand, \
+         (SELECT COUNT(*) FROM tracks t WHERE t.release_id = r.id), \
+         (SELECT COUNT(*) FROM tracks t JOIN apple_tracks x ON x.track_id = t.id WHERE t.release_id = r.id) \
+         FROM releases r JOIN apple_albums a ON a.release_id = r.id WHERE a.stand <> 'gevonden' AND a.handmatig = 0 \
+         ORDER BY a.stand, r.artist COLLATE NOCASE, r.title COLLATE NOCASE",
+    )?;
+    let v = st.query_map([], |r| {
+        Ok(AppleItem {
+            id: r.get(0)?,
+            artist: r.get(1)?,
+            title: r.get(2)?,
+            medium: r.get(3)?,
+            stand: r.get(4)?,
+            nummers: r.get(5)?,
+            nummers_gevonden: r.get(6)?,
+        })
+    })?
+    .collect();
+    v
 }

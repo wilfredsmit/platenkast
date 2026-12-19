@@ -31,6 +31,11 @@ Swagger Editor.
 | `GET /api/v1/random` | Een willekeurig album |
 | `GET /api/v1/discogs/search` | Zoeken op Discogs: `barcode`, `catno` of `q` |
 | `GET /api/v1/discogs/img` | Afbeelding van Discogs doorgeven: `url` |
+| `GET /api/v1/apple` | Voortgang van het opzoeken bij Apple Music, en de albums om na te kijken |
+| `GET /api/v1/releases/{id}/apple` | Albums op Apple Music zoeken: `q` met zoekwoorden of een link |
+| `PUT /api/v1/releases/{id}/apple` | Een album op Apple Music kiezen of bevestigen: `{album_id}` |
+| `POST /api/v1/releases/{id}/apple` | Opnieuw laten opzoeken, op de achtergrond |
+| `DELETE /api/v1/releases/{id}/apple` | Niet koppelen aan Apple Music |
 | `GET /api/v1/export` | Export als zip: `media=CD,LP` |
 | `POST /api/v1/import` | Import, stap 1: zip uploaden en controleren |
 | `POST /api/v1/import/{id}` | Import, stap 2: verwerken, met `{overschrijven}` |

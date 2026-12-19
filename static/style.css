@@ -142,6 +142,27 @@ textarea{min-height:7rem;display:block}
 .tracks .t{flex:1;min-width:0;overflow-wrap:anywhere}
 .tracks .pos,.tracks .dur{font-variant-numeric:tabular-nums}
 
+/* Apple Music */
+.page .tracks li:has(.speel){align-items:center;padding:4px 0}
+.speel{flex:none;width:44px;height:44px;padding:0;border:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:transparent;color:var(--blue)}
+button.speel{cursor:pointer}
+button.speel:not([aria-pressed=true]):hover{background:var(--soft)}
+.speel[aria-pressed=true]{background:var(--blue);color:var(--bg)}
+.speel svg{width:24px;height:24px;fill:currentColor}
+.apple:empty{display:none}
+.apple .panel{margin:0}
+.nakijken{list-style:none;margin:16px 0 0;padding:0}
+.nakijken li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 12px;min-height:48px;padding:8px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.nakijken .muted{margin-left:auto}
+#speler{position:fixed;z-index:30;right:16px;bottom:16px;width:min(480px,calc(100vw - 32px));padding:8px;border-radius:14px;background:var(--bg);
+  box-shadow:0 0 0 1px var(--ring),0 16px 40px -12px rgba(0,0,0,.45)}
+#speler .balk{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 0 8px 8px}
+#speler p{padding:0 8px 8px}
+#speler iframe{display:block;width:100%;height:175px;border:0;border-radius:10px;color-scheme:normal}
+#speler iframe.album{height:min(450px,55vh)}
+.speelt .foot{padding-bottom:280px} /* zo is ook de onderkant van de pagina te bereiken */
+@media (max-width:759px){#speler{left:0;right:0;width:auto;bottom:calc(65px + env(safe-area-inset-bottom,0px));border-radius:14px 14px 0 0}}
+
 /* zoeken en filteren */
 .tools{display:flex;flex-wrap:wrap;gap:16px 24px;align-items:center}
 .searchbox{flex:1 1 300px;min-width:0;display:flex;align-items:center;gap:12px;min-height:56px;padding:0 18px;border:2px solid var(--ink);border-radius:8px}

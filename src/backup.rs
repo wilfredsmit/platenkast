@@ -468,8 +468,8 @@ mod tests {
                 cover: cover.map(|c| c.0.into()),
                 notes: "regel 1\nregel 2".into(),
                 tracks: vec![
-                    Track { position: "A1".into(), title: "Een".into(), duration: "3:21".into(), artist: "".into() },
-                    Track { position: "A2".into(), title: "Twee".into(), duration: "".into(), artist: "Gast".into() },
+                    Track { position: "A1".into(), title: "Een".into(), duration: "3:21".into(), artist: "".into(), ..Default::default() },
+                    Track { position: "A2".into(), title: "Twee".into(), duration: "".into(), artist: "Gast".into(), ..Default::default() },
                 ],
                 ..Default::default()
             };
@@ -635,5 +635,27 @@ mod tests {
         assert_eq!(e.files(), 2, "alle hoezen staan in de hoezenmap zelf");
         // Ook zonder Discogs-nummer wordt een album herkend.
         assert_eq!(ok(e.apply(&f, false)).overgeslagen, 5);
+    }
+
+    #[test]
+    fn apple_gaat_mee() {
+        let a = Env::new();
+        let id = a.add(1, "CD", None);
+        a.db.lock().unwrap().execute_batch(&format!(
+            "INSERT INTO apple_albums (release_id, stand, album_id, land, handmatig, los_gezocht) VALUES ({id}, 'gevonden', 10, 'nl', 1, 1); \
+             INSERT INTO apple_tracks SELECT id, 101, 10 FROM tracks WHERE title = 'Een';")).unwrap();
+        let f = a.export(&[]);
+        let b = Env::new();
+        ok(b.apply(&f, false));
+        assert_eq!(strip(a.albums()), strip(b.albums()));
+        assert_eq!(b.albums()[0].tracks[0].apple.as_ref().unwrap().url, "https://music.apple.com/nl/album/10?i=101");
+
+        // Een export van voor 0.12 of met onzin erin: dan wordt er gewoon opnieuw gezocht, en een link uit het bestand telt nooit.
+        for apple in ["", r#","apple":{"stand":"gevonden","album_id":5,"land":"../x","url":"javascript:alert(1)"}"#] {
+            let json = format!(r#"{{"formaat":"platenkast-export","versie":1,"albums":[{{"title":"x","medium":"CD","discogs_id":1,"tracks":[{{"title":"Een","apple":{{"id":1,"album_id":-1,"url":"javascript:alert(1)"}}}}]{apple}}}]}}"#);
+            ok(b.apply(&zip_of(&[("collectie.json", json.as_bytes())]), true));
+            let v = b.albums();
+            assert!(v[0].apple.is_none() && v[0].tracks[0].apple.is_none());
+        }
     }
 }

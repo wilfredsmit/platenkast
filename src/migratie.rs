@@ -7,7 +7,8 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::{fs, path::Path};
 
 const MIGRATIES: &[&str] =
-    &[include_str!("../database/migrations/0001_basis.sql"), include_str!("../database/migrations/0002_login.sql")];
+    &[include_str!("../database/migrations/0001_basis.sql"), include_str!("../database/migrations/0002_login.sql"),
+      include_str!("../database/migrations/0003_apple.sql")];
 
 pub fn versie(c: &Connection) -> rusqlite::Result<i64> {
     c.query_row("PRAGMA user_version", [], |r| r.get(0))

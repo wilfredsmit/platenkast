@@ -23,6 +23,15 @@ een wachtwoord. Voor zoeken en toevoegen is een gratis Discogs-token nodig.
 | [API](docs/API.md) | adressen en afspraken |
 | [Ontwerpkeuzes](docs/ONTWERP.md) | waarom de app zo in elkaar zit |
 
+## Afspelen met Apple Music
+
+Platenkast zoekt bij elk album en elk nummer vanzelf de bijbehorende uitgave op Apple Music. Op de albumpagina speel je
+een nummer of het hele album af in de speler van Apple, die blijft staan terwijl je verder bladert. Hele nummers vragen om
+een abonnement en een https-adres: log één keer per browser in, in de speler zelf. Anders hoor je een fragment.
+
+In het menu staat onder *Apple Music* hoe ver het opzoeken is, en welke albums je zelf kunt nakijken. Het land stel je in
+met `APPLE_LAND`, zie [Instellingen](docs/CONFIGURATION.md).
+
 ## Export en import
 
 Via *Export en import*, in het menu rechtsboven (op een telefoon onderaan elke pagina).
@@ -41,7 +50,7 @@ Alles behalve het inlogscherm en de health-check vraagt om een login. Het wachtw
 de database en zit niet in een export. Na vijf foute pogingen loopt de wachttijd op tot een minuut.
 
 De app stuurt zelf beveiligingskoppen mee, waaronder een Content-Security-Policy: scripts en stijl komen alleen van de
-eigen server en de app is niet in een andere pagina in te sluiten. Zet HSTS zo nodig in je reverse proxy.
+eigen server, alleen de speler van Apple Music staat in een afgeschermd kader, en de app is niet in een andere pagina in te sluiten. Zet HSTS zo nodig in je reverse proxy.
 
 ## Ontwikkelen
 

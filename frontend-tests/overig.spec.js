@@ -56,7 +56,7 @@ for (const [naam, width] of [['telefoon', 360], ['tablet', 820], ['computer', 14
   test(`past op een ${naam}`, async ({ page, kast }) => {
     await page.setViewportSize({ width, height: 800 });
     const { items: [album] } = await kast.api('GET', '/releases');
-    for (const [hash, kop] of [['#/', null], ['#/collectie', 'Collectie'], ['#/toevoegen', 'Toevoegen'], ['#/export', 'Export en import'],
+    for (const [hash, kop] of [['#/', null], ['#/collectie', 'Collectie'], ['#/toevoegen', 'Toevoegen'], ['#/export', 'Export en import'], ['#/apple', 'Apple Music'],
       ['#/beveiliging', 'Beveiliging'], ['#/release/' + album.id, album.title]]) {
       await page.goto('/' + hash);
       await expect(kop ? page.getByRole('heading', { name: kop, level: 1 }) : page.getByText('Uitgelicht')).toBeVisible();
@@ -67,8 +67,8 @@ for (const [naam, width] of [['telefoon', 360], ['tablet', 820], ['computer', 14
     if (width >= 760) await page.getByRole('button', { name: 'Menu' }).click();
     await page.getByRole('navigation').getByRole('link', { name: 'Collectie' }).click();
     await expect(page.getByRole('heading', { name: 'Collectie', level: 1 })).toBeVisible();
-    // Export en beveiliging: op een telefoon in de voettekst, anders in het menu. Nooit op twee plekken.
-    for (const naam of ['Export en import', 'Beveiliging']) {
+    // Apple Music, export en beveiliging: op een telefoon in de voettekst, anders in het menu. Nooit op twee plekken.
+    for (const naam of ['Apple Music', 'Export en import', 'Beveiliging']) {
       if (width >= 760) await page.getByRole('button', { name: 'Menu' }).click();
       const link = page.getByRole('link', { name: naam });
       await expect(link).toHaveCount(1);

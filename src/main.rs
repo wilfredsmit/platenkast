@@ -1,9 +1,11 @@
+mod apple;
 mod backup;
 mod db;
 mod discogs;
 mod fout;
 mod gezondheid;
 mod kop;
+mod koppel;
 mod login;
 mod migratie;
 mod nacht;
@@ -40,6 +42,7 @@ const MEDIA: [&str; 4] = ["CD", "LP", "Digital", "Overig"];
 struct AppState {
     db: Arc<Mutex<Connection>>,
     discogs: Arc<discogs::Discogs>,
+    apple: Arc<apple::Apple>,
     covers: PathBuf,
     tmp: PathBuf,
     pending: backup::Pending,
@@ -350,6 +353,8 @@ fn api() -> (Router<AppState>, openapi::OpenApi) {
         .routes(routes!(api_random))
         .routes(routes!(api_search))
         .routes(routes!(api_img))
+        .routes(routes!(apple::apple_overzicht))
+        .routes(routes!(apple::apple_zoeken, apple::apple_kiezen, apple::apple_opnieuw, apple::apple_loskoppelen))
         .routes(routes!(backup::api_export))
         .routes(routes!(nacht::api_list))
         .routes(routes!(nacht::api_download))
@@ -401,6 +406,7 @@ async fn start() -> Result<(), String> {
     let state = AppState {
         db: Arc::new(Mutex::new(conn)),
         discogs: Arc::new(discogs::Discogs::new(token)),
+        apple: Arc::new(apple::Apple::uit_omgeving()),
         covers,
         tmp,
         pending: Default::default(),
@@ -409,6 +415,7 @@ async fn start() -> Result<(), String> {
         naam: env::var("APP_NAME").ok().filter(|n| !n.trim().is_empty()).map_or("Platenkast".into(), |n| n.trim().into()),
     };
     tokio::spawn(nacht::bewaak(state.clone()));
+    tokio::spawn(apple::bewaak(state.clone()));
 
     let bind = env::var("BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
     let listener = tokio::net::TcpListener::bind(&bind).await.map_err(|e| format!("luisteren op {bind} mislukt: {e}"))?;

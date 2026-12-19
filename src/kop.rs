@@ -12,9 +12,10 @@ use axum::{
     response::Response,
 };
 
-/// Alles van de eigen server; `blob:` is nodig om een barcode uit een gekozen foto te lezen.
+/// Alles van de eigen server; `blob:` is nodig om een barcode uit een gekozen foto te lezen. Alleen de speler van Apple
+/// Music mag in een kader op de pagina staan; die kan niet bij de rest van de pagina.
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; \
-                   connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+                   connect-src 'self'; frame-src https://embed.music.apple.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 pub async fn beveiliging(req: Request, next: Next) -> Response {
     let mut resp = next.run(req).await;

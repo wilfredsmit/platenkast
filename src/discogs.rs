@@ -81,6 +81,7 @@ fn track(t: &Value) -> Track {
         title: s(t, "title"),
         duration: s(t, "duration"),
         artist: artists(&t["artists"]),
+        ..Default::default()
     }
 }
 

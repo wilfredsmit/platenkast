@@ -1,9 +1,9 @@
 //! Tests van de API over echte HTTP-verbindingen.
 
-use crate::{db, discogs::Discogs, nacht::Nacht, router, AppState};
+use crate::{apple::Apple, db, discogs::Discogs, nacht::Nacht, router, AppState};
 use reqwest::{Method, Response};
 use serde_json::Value;
-use std::sync::{Arc, Mutex};
+use std::{sync::{Arc, Mutex}, time::Duration};
 
 struct Server {
     basis: String,
@@ -15,11 +15,15 @@ struct Server {
 
 impl Server {
     async fn start() -> Self {
+        Self::met_apple(Apple::nieuw(None, String::new(), Duration::ZERO)).await
+    }
+    async fn met_apple(apple: Apple) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let conn = db::init(&dir.path().join("test.db"), &dir.path().join("backups")).unwrap();
         let state = AppState {
             db: Arc::new(Mutex::new(conn)),
             discogs: Arc::new(Discogs::new(None)),
+            apple: Arc::new(apple),
             covers: dir.path().to_path_buf(),
             tmp: dir.path().to_path_buf(),
             pending: Default::default(),
@@ -246,5 +250,135 @@ async fn caches_bewaren_niets_van_achter_de_login() {
     for (pad, waarde) in [("/api/v1/releases", "no-store"), ("/covers/x.jpg", "private")] {
         let r = s.vraag(Method::GET, pad, None).await;
         assert_eq!((r.status().as_u16(), r.headers()["cache-control"].to_str().unwrap()), (200, waarde));
+    }
+}
+
+/// Een nagemaakte zoekdienst van Apple: twee albums onder één barcode, en losse nummers.
+async fn nep_apple() -> (String, Arc<Mutex<Vec<String>>>) {
+    use axum::{extract::{RawQuery, State}, http::{StatusCode, Uri}, response::IntoResponse, Router};
+    let lied = |album: i64, id: i64, naam: &str, sec: i64| {
+        serde_json::json!({"wrapperType": "track", "kind": "song", "collectionId": album, "trackId": id, "trackName": naam,
+            "artistName": "Band", "trackTimeMillis": sec * 1000, "isStreamable": true})
+    };
+    let album = |id: i64, naam: &str, n: i64| {
+        serde_json::json!({"wrapperType": "collection", "collectionId": id, "collectionName": naam, "artistName": "Band", "trackCount": n,
+            "releaseDate": "1994-05-10T07:00:00Z"})
+    };
+    let gewoon = vec![album(10, "Plaat (2024 Remaster)", 2), lied(10, 101, "Een (2024 Remaster)", 180), lied(10, 102, "Twee (2024 Remaster)", 200)];
+    let ruim = vec![album(20, "Plaat (Deluxe Edition)", 3), lied(20, 201, "Een", 180), lied(20, 202, "Een (Live)", 190), lied(20, 203, "Twee", 200)];
+    let gezien: Arc<Mutex<Vec<String>>> = Default::default();
+    let app = Router::new().fallback(move |State(g): State<Arc<Mutex<Vec<String>>>>, uri: Uri, RawQuery(q): RawQuery| {
+        let (gewoon, ruim) = (gewoon.clone(), ruim.clone());
+        let los = lied(30, 303, "Drie", 221);
+        let q = format!("{}?{}", uri.path(), q.unwrap_or_default());
+        g.lock().unwrap().push(q.clone());
+        async move {
+            let v = if q.contains("upc=0123456789012") { [ruim, gewoon].concat() }
+                else if q.contains("storing") { return StatusCode::FORBIDDEN.into_response() }
+                else if q.contains("onbegrepen") { return StatusCode::BAD_REQUEST.into_response() }
+                else if q.contains("id=20&") { ruim }
+                else if q.contains("id=10&") { gewoon }
+                else if q.contains("entity=song") && q.contains("drie") { vec![los] }
+                else if q.contains("entity=album") && q.contains("plaat") { vec![gewoon[0].clone()] }
+                else { vec![] };
+            axum::Json(serde_json::json!({"resultCount": v.len(), "results": v})).into_response()
+        }
+    }).with_state(gezien.clone());
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let basis = format!("http://{}", l.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(l, app).await });
+    (basis, gezien)
+}
+
+async fn met_nep_apple() -> (Server, Arc<Mutex<Vec<String>>>) {
+    let (basis, gezien) = nep_apple().await;
+    let mut s = Server::met_apple(Apple::nieuw(Some("nl".into()), basis, Duration::ZERO)).await;
+    s.cookie = cookie(&s.vraag(Method::POST, "/api/v1/wachtwoord", Some(WACHTWOORD)).await);
+    (s, gezien)
+}
+
+const DRIE_NUMMERS: &str = "INSERT INTO tracks (release_id, position, title, duration) VALUES (1, '1', 'Een', '3:00'), (1, '2', 'Twee', '3:20'), (1, '3', 'Drie', '3:40');";
+
+async fn doe_alles(s: &Server) {
+    while crate::apple::stap(&s.state, false).await.unwrap_or_else(|e| panic!("{}", e.1)) {}
+}
+
+#[tokio::test]
+async fn apple_opzoeken_en_corrigeren() {
+    let (s, gezien) = met_nep_apple().await;
+    s.sql(&format!("INSERT INTO releases (id, title, artist, barcode) VALUES (1, 'Plaat', 'Band', '0 123456-789012'); {DRIE_NUMMERS}"));
+    let album = || async { s.vraag(Method::GET, "/api/v1/releases/1", None).await.json::<Value>().await.unwrap() };
+    assert!(album().await["apple"].is_null(), "nog niet opgezocht");
+    doe_alles(&s).await;
+
+    let v = album().await;
+    assert_eq!((&v["apple"]["stand"], &v["apple"]["album_id"]), (&"gevonden".into(), &10.into()), "de gewone uitgave, niet de luxe");
+    assert_eq!(v["tracks"][1]["apple"]["url"], "https://music.apple.com/nl/album/10?i=102");
+    assert_eq!(v["tracks"][2]["apple"]["url"], "https://music.apple.com/nl/album/30?i=303", "los gevonden");
+    let aantal = gezien.lock().unwrap().len();
+    assert_eq!(aantal, 2, "één keer op barcode, één los nummer");
+    doe_alles(&s).await;
+    assert_eq!(gezien.lock().unwrap().len(), aantal, "niets dubbel opzoeken");
+    assert!(gezien.lock().unwrap().iter().all(|q| q.contains("country=nl")));
+
+    // Zelf een ander album kiezen, via een link.
+    let k: Value = s.vraag(Method::GET, "/api/v1/releases/1/apple?q=https%3A%2F%2Fmusic.apple.com%2Fnl%2Falbum%2Fx%2F20", None).await.json().await.unwrap();
+    assert_eq!((&k[0]["album_id"], &k[0]["jaar"]), (&20.into(), &"1994".into()));
+    let v: Value = s.vraag(Method::PUT, "/api/v1/releases/1/apple", Some(r#"{"album_id":20}"#)).await.json().await.unwrap();
+    assert_eq!((&v["apple"]["handmatig"], &v["tracks"][0]["apple"]["id"], &v["tracks"][1]["apple"]["id"]), (&true.into(), &201.into(), &203.into()));
+    assert_eq!(s.vraag(Method::PUT, "/api/v1/releases/1/apple", Some(r#"{"album_id":99}"#)).await.status(), 404);
+    assert_eq!(album().await["apple"]["album_id"], 20, "een mislukte keuze verandert niets");
+
+    let v: Value = s.vraag(Method::DELETE, "/api/v1/releases/1/apple", None).await.json().await.unwrap();
+    assert!(v["apple"]["stand"] == "niets" && v["tracks"].as_array().unwrap().iter().all(|t| t["apple"].is_null()));
+    doe_alles(&s).await;
+    assert_eq!(album().await["apple"]["stand"], "niets", "losgekoppeld blijft losgekoppeld");
+    let o: Value = s.vraag(Method::GET, "/api/v1/apple", None).await.json().await.unwrap();
+    assert_eq!((&o["aan"], &o["albums"], o["nakijken"].as_array().unwrap().len()), (&true.into(), &1.into(), 0));
+    assert!(s.vraag(Method::POST, "/api/v1/releases/1/apple", None).await.json::<Value>().await.unwrap()["apple"].is_null());
+    doe_alles(&s).await;
+    assert_eq!(album().await["apple"]["album_id"], 10);
+    s.vraag(Method::DELETE, "/api/v1/releases/1", None).await;
+    let rest: i64 = s.state.db.lock().unwrap().query_row("SELECT (SELECT COUNT(*) FROM apple_albums) + (SELECT COUNT(*) FROM apple_tracks)", [], |r| r.get(0)).unwrap();
+    assert_eq!(rest, 0);
+}
+
+#[tokio::test]
+async fn apple_twijfel_bevestigen() {
+    let (s, _) = met_nep_apple().await;
+    // Op naam gevonden, maar met maar twee van de drie nummers.
+    s.sql(&format!("INSERT INTO releases (id, title, artist) VALUES (1, 'Plaat', 'The Band'), (2, 'Onbekend', 'Niemand'); {DRIE_NUMMERS}"));
+    doe_alles(&s).await;
+    let o: Value = s.vraag(Method::GET, "/api/v1/apple", None).await.json().await.unwrap();
+    let rij = |i: usize| (o["nakijken"][i]["stand"].clone(), o["nakijken"][i]["nummers_gevonden"].clone());
+    assert_eq!((rij(0), rij(1)), (("controleren".into(), 2.into()), ("niets".into(), 0.into())));
+    let v: Value = s.vraag(Method::PUT, "/api/v1/releases/1/apple", Some(r#"{"album_id":10}"#)).await.json().await.unwrap();
+    assert_eq!((&v["apple"]["stand"], &v["apple"]["handmatig"]), (&"gevonden".into(), &true.into()));
+    doe_alles(&s).await;
+    let v: Value = s.vraag(Method::GET, "/api/v1/releases/1", None).await.json().await.unwrap();
+    assert_eq!(v["tracks"][2]["apple"]["id"], 303, "na bevestigen ook het losse nummer");
+}
+
+#[tokio::test]
+async fn apple_storing_telt_niet_als_niet_gevonden() {
+    let (s, _) = met_nep_apple().await;
+    s.sql("INSERT INTO releases (id, title, artist) VALUES (1, 'storing', 'Band')");
+    assert_eq!(crate::apple::stap(&s.state, false).await.err().unwrap().0, 429);
+    assert!(s.vraag(Method::GET, "/api/v1/releases/1", None).await.json::<Value>().await.unwrap()["apple"].is_null());
+    let r = s.vraag(Method::GET, "/api/v1/releases/1/apple?q=storing", None).await;
+    assert_eq!((r.status().as_u16(), r.json::<Value>().await.unwrap()["code"].clone()), (429, "te_veel_verzoeken".into()));
+    // Een vraag die Apple niet begrijpt houdt de rest niet op.
+    s.sql("UPDATE releases SET title = 'onbegrepen'");
+    doe_alles(&s).await;
+    assert_eq!(s.vraag(Method::GET, "/api/v1/releases/1", None).await.json::<Value>().await.unwrap()["apple"]["stand"], "niets");
+}
+
+#[tokio::test]
+async fn apple_uitgeschakeld() {
+    let s = Server::ingelogd().await;
+    s.sql("INSERT INTO releases (id, title) VALUES (1, 'x')");
+    assert_eq!(s.vraag(Method::GET, "/api/v1/apple", None).await.json::<Value>().await.unwrap()["aan"], false);
+    for (m, b) in [(Method::GET, None), (Method::PUT, Some(r#"{"album_id":1}"#)), (Method::POST, None), (Method::DELETE, None)] {
+        assert_eq!(s.vraag(m, "/api/v1/releases/1/apple", b).await.status(), 503);
     }
 }

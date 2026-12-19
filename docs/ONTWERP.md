@@ -10,6 +10,8 @@ Waarom Platenkast zo in elkaar zit, en waar het bewust afwijkt van de oorspronke
     src/migratie.rs        migraties, met een kopie vooraf
     src/login.rs           wachtwoord, sessies en bewaking van alle adressen
     src/discogs.rs         koppeling met Discogs
+    src/apple.rs           opzoeken bij Apple Music, op de achtergrond
+    src/koppel.rs          bepaalt welk album en nummer bij elkaar horen
     src/backup.rs          export en import
     src/nacht.rs           automatische back-ups
     src/zoek.rs            zoeken zonder op hoofdletters en accenten te letten
@@ -53,10 +55,24 @@ afgeschermd; alleen wat uitdrukkelijk open staat is zonder login te zien.
 Die pagina botst met de strenge Content-Security-Policy. De OpenAPI-beschrijving is wel beschikbaar en in elk
 Swagger-programma te openen.
 
-## Discogs is de enige externe dienst
+## Externe diensten: Discogs en Apple Music
 
-Alleen zoeken, toevoegen en hoezen ophalen gebruiken Discogs. Hoezen worden lokaal bewaard, dus bladeren werkt zonder
+Alleen zoeken, toevoegen en hoezen ophalen gebruiken Discogs. Apple Music is alleen voor afspelen en is uit te schakelen. Hoezen worden lokaal bewaard, dus bladeren werkt zonder
 internet. Lettertype en barcodelezer zijn ingebouwd.
+
+## Apple Music: zoeken en afspelen
+
+Het opzoeken gaat via de openbare zoekdienst van Apple, zonder account of sleutel. Die staat ongeveer twintig verzoeken
+per minuut toe, dus alles gaat door één wachtrij met 3,5 seconde ertussen. De voortgang staat in de database: na een
+herstart of storing gaat het verder waar het was. Een storing telt nooit als "niet gevonden".
+
+Een barcode is geen bewijs: Apple geeft onder dezelfde barcode soms meerdere uitgaven. Daarom vergelijkt de app titels en
+speelduur per nummer. Bij twijfel is het een voorstel dat je zelf bevestigt. Ontbrekende nummers worden daarna los gezocht,
+behalve bij livealbums, omdat je dan vaak de studioversie zou krijgen.
+
+Het afspelen doet de speler van Apple in een kader. Een eigen speler (MusicKit) vraagt een betaald ontwikkelaarsaccount en
+een geheime sleutel op de server. De opgeslagen ID's zijn daar later ook voor te gebruiken. Links worden niet bewaard
+maar uit land en ID gemaakt, zodat een importbestand nooit een vreemde link kan binnenbrengen.
 
 ## Bouwen in de container
 
