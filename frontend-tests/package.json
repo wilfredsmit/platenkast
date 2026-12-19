@@ -1,0 +1,9 @@
+{
+  "name": "platenkast-frontend-tests",
+  "private": true,
+  "description": "Test de frontend in een echte browser; niet nodig om Platenkast te gebruiken",
+  "type": "module",
+  "engines": { "node": ">=20.15" },
+  "scripts": { "test": "playwright test" },
+  "devDependencies": { "@playwright/test": "1.66.1" }
+}

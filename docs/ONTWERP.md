@@ -20,6 +20,7 @@ Waarom Platenkast zo in elkaar zit, en waar het bewust afwijkt van de oorspronke
     static/                frontend
     deploy/                installeren, bijwerken, terugzetten en verwijderen
     config/                voorbeeld van de instellingen
+    frontend-tests/        tests in een echte browser
 
 ## SQLite in plaats van PostgreSQL
 
@@ -36,7 +37,8 @@ query's pas bij het testen worden gecontroleerd, niet al bij het bouwen.
 
 De opdracht noemt React en TypeScript als voorkeur. De frontend is gewone JavaScript en CSS zonder bouwstap. Daardoor is
 er geen Node.js nodig op de server en zijn er geen honderden pakketten om bij te houden. Het nadeel is dat typefouten
-niet vooraf worden gevonden en dat alles in één bestand staat. Groeit de app flink, dan is dit het eerste om te herzien.
+niet vooraf worden gevonden en dat alles in één bestand staat. De tests in `frontend-tests/` vangen dat deels op: die
+bedienen de app in Chrome en in de motor van Safari. Alleen daarvoor is Node.js nodig. Groeit de app flink, dan is dit het eerste om te herzien.
 
 De frontend zit in het programma zelf ingebouwd, zodat frontend en backend altijd bij elkaar passen. Ze zijn daardoor
 niet los van elkaar bij te werken. De scheiding zelf is er wel: de frontend gebruikt alleen de API.

@@ -1,2 +1,5 @@
 /target/
 /data/
+/frontend-tests/node_modules/
+/frontend-tests/test-results/
+/frontend-tests/playwright-report/

@@ -46,7 +46,7 @@ jobs:
 
       - name: Scripts
         run: |
-          shellcheck -x deploy/*.sh
+          shellcheck -x deploy/*.sh frontend-tests/*.sh
           for f in ct/*.sh install/*.sh; do bash -n "$f"; done
           for f in static/app.js static/thema.js; do node --check "$f"; done
 
@@ -58,3 +58,33 @@ jobs:
 
       - name: Bouwen zoals in de container
         run: cargo build --release --locked
+
+  # Bedient de app in een echte browser, met een nagemaakte Discogs.
+  frontend:
+    name: Frontend (${{ matrix.naam }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { browser: chromium, naam: Chrome }
+          - { browser: webkit, naam: motor van Safari }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Rust
+        run: rustup toolchain install "$(sed -n 's/^channel = "\(.*\)"$/\1/p' rust-toolchain.toml)" --profile minimal
+
+      - name: Testen in de browser
+        run: ./frontend-tests/draai.sh ${{ matrix.browser }}
+
+      - name: Verslag met schermafbeeldingen bewaren
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: verslag-${{ matrix.browser }}
+          path: frontend-tests/playwright-report
+          retention-days: 14

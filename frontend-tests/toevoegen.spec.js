@@ -1,0 +1,55 @@
+import { test, expect } from './hulp/kast.js';
+import { BARCODE, barcodeFoto } from './hulp/beeld.js';
+
+test('op naam zoeken en toevoegen', async ({ page }) => {
+  await page.goto('/#/toevoegen');
+  await page.getByRole('button', { name: 'Naam' }).click();
+  await page.locator('#term').fill('gescand');
+  await page.getByRole('button', { name: 'Zoeken', exact: true }).click();
+  await page.getByRole('button', { name: /toevoegen als CD/ }).click();
+  await expect(page.locator('#toast')).toHaveText('Toegevoegd: Gescand Album');
+  await page.getByRole('link', { name: 'Bekijk in collectie' }).click();
+  await expect(page.getByRole('heading', { name: 'Gescand Album' })).toBeVisible();
+  await expect(page.locator('.artist')).toHaveText('Testband');
+  await expect(page.getByText('Openingsnummer')).toBeVisible();
+
+  // Een tweede keer zoeken laat zien dat je hem al hebt.
+  await page.goto('/#/toevoegen');
+  await page.getByRole('button', { name: 'Naam' }).click();
+  await page.locator('#term').fill('gescand');
+  await page.locator('#term').press('Enter');
+  await expect(page.getByText('In je kast (CD)')).toBeVisible();
+});
+
+test('barcode uit een foto', async ({ page }) => {
+  await page.goto('/#/toevoegen');
+  await page.locator('input[type=file]').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: barcodeFoto() });
+  await expect(page.locator('#term')).toHaveValue(BARCODE);
+  await expect(page.getByText('1 uitgave gevonden')).toBeVisible();
+});
+
+test('barcode met de camera', async ({ page, browserName }) => {
+  test.skip(browserName !== 'chromium', 'alleen Chrome kan een camera nabootsen');
+  await page.goto('/#/toevoegen');
+  await page.getByRole('button', { name: 'Scan met camera' }).click();
+  await expect(page.locator('#term')).toHaveValue(BARCODE, { timeout: 20_000 });
+  await expect(page.locator('.scanner')).toHaveCount(0);
+});
+
+test('tekst van Discogs wordt nooit als HTML uitgevoerd', async ({ page }) => {
+  await page.goto('/#/toevoegen');
+  await page.getByRole('button', { name: 'Naam' }).click();
+  await page.locator('#term').fill('html');
+  await page.locator('#term').press('Enter');
+  await page.getByRole('button', { name: /toevoegen als LP/ }).click();
+  await page.getByRole('link', { name: 'Bekijk in collectie' }).click();
+  await expect(page.getByRole('heading', { name: '<img src=x onerror=alert(1)>' })).toBeVisible();
+  await expect(page.locator('img[src="x"]')).toHaveCount(0);
+});
+
+test('niets gevonden', async ({ page }) => {
+  await page.goto('/#/toevoegen');
+  await page.locator('#term').fill('123');
+  await page.locator('#term').press('Enter');
+  await expect(page.getByText('Niets gevonden. Probeer een ander zoekveld')).toBeVisible();
+});

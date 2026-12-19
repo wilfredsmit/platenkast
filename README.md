@@ -48,8 +48,12 @@ eigen server en de app is niet in een andere pagina in te sluiten. Zet HSTS zo n
     cargo run          # DISCOGS_TOKEN=... DATA_DIR=./data
     cargo test
 
-GitHub bouwt en test elke push in een schone Debian 13 en zoekt elke week naar bekende beveiligingsproblemen in de
-gebruikte bibliotheken. Wacht met een release tot *Controle* groen is.
+De frontend wordt getest in een echte browser, met een nagemaakte Discogs (Node.js 20.15 of nieuwer nodig):
+
+    ./frontend-tests/draai.sh            # of: draai.sh webkit, de motor van Safari
+
+GitHub doet dit allemaal bij elke push en zoekt elke week naar bekende beveiligingsproblemen in de gebruikte
+bibliotheken. Wacht met een release tot *Controle* groen is.
 
 Rust 1.97 of nieuwer is nodig. `rust-toolchain.toml` legt de versie vast waarmee wordt gebouwd: rustup en de
 installatiescripts halen die zelf op. Debian 13 heeft alleen Rust 1.85, dus het pakket `cargo` is niet genoeg.
