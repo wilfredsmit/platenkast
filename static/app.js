@@ -325,7 +325,7 @@ function listView(all, pick, current) {
   const nearEnd = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) load(false); },
     all ? { rootMargin: '0px 0px 1500px' } : { root: body, rootMargin: '0px 600px' }); // ruim voordat het einde in beeld is
 
-  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filter op medium' });
+  const chips = h('div', { class: 'chips filter', role: 'group', 'aria-label': 'Filter op medium' });
   async function drawChips() {
     const opts = [['', 'Alles'], ['LP', 'LP'], ['CD', 'CD'], ['Digital', 'MP3'], ['Overig', 'Overig']];
     try {

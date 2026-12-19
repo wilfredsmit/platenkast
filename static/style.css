@@ -152,6 +152,7 @@ textarea{min-height:7rem;display:block}
 .chip{min-height:44px;padding:0 16px;border:0;border-radius:22px;background:var(--soft);font-weight:600;cursor:pointer}
 .chip span{font-weight:400}
 .chip[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+@media (max-width:759px){.filter{gap:6px}.filter .chip{min-height:40px;padding:0 11px;font-size:.94rem}} /* zo passen ze naast elkaar */
 .switch{display:flex;gap:4px;padding:4px;border-radius:8px;background:var(--soft)}
 .switch button{min-height:44px;padding:0 18px;border:0;border-radius:6px;background:transparent;font-weight:600;cursor:pointer}
 .switch button[aria-pressed=true]{background:var(--bg)}

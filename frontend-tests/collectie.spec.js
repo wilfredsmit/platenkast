@@ -37,6 +37,23 @@ test('filteren, sorteren en terug uit een album', async ({ page }) => {
   await expect(page.getByRole('button', { name: /^LP 2$/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('filterknoppen staan op een telefoon op één regel', async ({ page }) => {
+  const aantallen = { '': 665, LP: 6, CD: 74, Digital: 585, Overig: 0 };
+  await page.route(/\/releases\?medium=\w*&limit=1$/, (r) =>
+    r.fulfill({ json: { items: [], total: aantallen[new URL(r.request().url()).searchParams.get('medium')] } }));
+  const knoppen = page.getByRole('group', { name: 'Filter op medium' }).getByRole('button');
+  for (const width of [360, 375, 393, 430]) {
+    await page.setViewportSize({ width, height: 800 });
+    for (const hash of ['#/', '#/collectie']) {
+      await page.goto('/' + hash);
+      await expect(knoppen).toHaveText(['Alles 665', 'LP 6', 'CD 74', 'MP3 585']);
+      await page.evaluate(() => document.fonts.ready);
+      const regels = await knoppen.evaluateAll((es) => new Set(es.map((e) => Math.round(e.getBoundingClientRect().top))).size);
+      expect(regels, `${hash} op ${width} pixels`).toBe(1);
+    }
+  }
+});
+
 test('ruggen en hoesgrootte worden onthouden', async ({ page }) => {
   await page.goto('/#/collectie');
   const breedte = () => page.locator('.card').first().evaluate((e) => e.clientWidth);
