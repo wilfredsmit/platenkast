@@ -416,6 +416,7 @@ async fn start() -> Result<(), String> {
     };
     tokio::spawn(nacht::bewaak(state.clone()));
     tokio::spawn(apple::bewaak(state.clone()));
+    tokio::spawn(backup::bewaak(state.pending.clone()));
 
     let bind = env::var("BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());
     let listener = tokio::net::TcpListener::bind(&bind).await.map_err(|e| format!("luisteren op {bind} mislukt: {e}"))?;

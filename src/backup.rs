@@ -41,7 +41,10 @@ const COVER_DIR: &str = "hoezen/";
 const MAX_UPLOAD: u64 = 4 << 30; // 4 GiB
 const MAX_JSON: u64 = 256 << 20;
 const MAX_COVER: u64 = 25 << 20;
+/// Zo lang kun je een import nog bevestigen.
 const PENDING_TTL: Duration = Duration::from_secs(3600);
+/// Zo vaak worden verlopen imports opgeruimd.
+const OPRUIMEN: Duration = Duration::from_secs(60);
 
 /// Geüploade, nog niet bevestigde imports. Uit de map halen = tijdelijk bestand weg.
 pub type Pending = Arc<Mutex<HashMap<String, (Instant, NamedTempFile)>>>;
@@ -376,8 +379,6 @@ pub struct Uploaded {
 /// Stap 1 van importeren: uploaden en controleren. Er wordt nog niets gewijzigd.
 #[utoipa::path(post, path = "/api/v1/import", tag = "back-up", request_body(content_type = "application/zip", description = "Een eerder gemaakte export, maximaal 4 GB"), responses((status = 200, body = Uploaded, description = "Gelukt"), (status = 400, body = Fout, description = "Ongeldige invoer"), (status = 413, body = Fout, description = "Te groot")))]
 pub async fn api_upload(State(s): State<AppState>, body: Body) -> Res<Json<Uploaded>> {
-    s.pending.lock().unwrap().retain(|_, (t, _)| t.elapsed() < PENDING_TTL);
-
     let tmp = tempfile::Builder::new().prefix("import-").tempfile_in(&s.tmp)?;
     let mut file = tokio::fs::File::from_std(tmp.reopen()?);
     let mut stream = body.into_data_stream();
@@ -406,8 +407,22 @@ pub struct ApplyReq {
     overschrijven: bool,
 }
 
-fn take(s: &AppState, id: &str) -> Res<NamedTempFile> {
-    s.pending
+/// Gooit verlopen uploads weg, met het bestand op de schijf.
+fn ruim_op(pending: &Pending, ttl: Duration) {
+    pending.lock().unwrap().retain(|_, (t, _)| t.elapsed() < ttl);
+}
+
+/// Ruimt op de achtergrond op, ook als er nooit meer iets wordt geüpload.
+pub async fn bewaak(pending: Pending) {
+    loop {
+        tokio::time::sleep(OPRUIMEN).await;
+        ruim_op(&pending, PENDING_TTL);
+    }
+}
+
+fn take(pending: &Pending, id: &str, ttl: Duration) -> Res<NamedTempFile> {
+    ruim_op(pending, ttl);
+    pending
         .lock()
         .unwrap()
         .remove(id)
@@ -422,7 +437,7 @@ pub async fn api_apply(
     Path(id): Path<String>,
     Json(req): Json<ApplyReq>,
 ) -> Res<Json<Outcome>> {
-    let file = take(&s, &id)?;
+    let file = take(&s.pending, &id, PENDING_TTL)?;
     let out =
         tokio::task::spawn_blocking(move || apply(&s.db, &s.covers, file.path(), req.overschrijven)).await??;
     tracing::info!("import klaar: {out:?}");
@@ -432,7 +447,7 @@ pub async fn api_apply(
 /// Een upload weggooien zonder te importeren.
 #[utoipa::path(delete, path = "/api/v1/import/{id}", tag = "back-up", params(("id" = String, Path)), responses((status = 204, description = "Weggegooid"), (status = 404, body = Fout, description = "Niet gevonden")))]
 pub async fn api_cancel(State(s): State<AppState>, Path(id): Path<String>) -> Res<StatusCode> {
-    take(&s, &id)?;
+    take(&s.pending, &id, PENDING_TTL)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -544,6 +559,25 @@ mod tests {
         // Nogmaals: alles bestaat al, en er blijven geen losse hoezen achter.
         assert_eq!(ok(b.apply(&f, false)).overgeslagen, 3);
         assert_eq!((b.albums().len(), b.files()), (3, 2));
+    }
+
+    #[test]
+    fn verlopen_import_verdwijnt_van_de_schijf() {
+        let d = tempfile::tempdir().unwrap();
+        let pending = Pending::default();
+        let zet = |id: &str| {
+            let f = NamedTempFile::new_in(d.path()).unwrap();
+            pending.lock().unwrap().insert(id.into(), (Instant::now(), f));
+        };
+        let bestanden = || std::fs::read_dir(d.path()).unwrap().count();
+        zet("a");
+        zet("b");
+        ruim_op(&pending, PENDING_TTL);
+        assert_eq!(bestanden(), 2, "nog geldig");
+        drop(ok(take(&pending, "a", PENDING_TTL)));
+        assert_eq!(bestanden(), 1);
+        assert_eq!(err(take(&pending, "b", Duration::ZERO)).0, 404, "verlopen");
+        assert_eq!(bestanden(), 0);
     }
 
     #[test]

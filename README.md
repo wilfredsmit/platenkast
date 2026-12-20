@@ -39,6 +39,7 @@ De export is één zip met `collectie.json` (alle velden, notities en tracklists
 
 Bij importeren zie je eerst wat er in het bestand staat; pas na bevestigen wordt er opgeslagen. Albums die
 je al hebt (zelfde Discogs-nummer) worden overgeslagen, tenzij je *Bestaande albums overschrijven* aanvinkt.
+Bevestig je niet binnen een uur, dan wordt het geüploade bestand weggegooid.
 Gaat er iets mis, dan blijft de collectie ongewijzigd. Importeren werkt zonder Discogs-token.
 
 Maximaal 4 GB per bestand. Draai je achter nginx, zet dan `client_max_body_size` hoog genoeg. Tijdelijke
