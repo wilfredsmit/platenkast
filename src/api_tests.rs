@@ -220,6 +220,28 @@ async fn inloggen_wijzigen_en_uitloggen() {
     assert_eq!(s.vraag(Method::GET, lijst, None).await.status(), 401);
 }
 
+/// Na een uur verlengt de app de cookie; dat mag een nieuwe sessie of het uitloggen niet ongedaan maken.
+#[tokio::test]
+async fn verlengen_vervangt_geen_nieuwe_cookie() {
+    let mut s = Server::ingelogd().await;
+    let cookies = |r: &Response| r.headers().get_all("set-cookie").iter().map(|c| c.to_str().unwrap().to_string()).collect::<Vec<_>>();
+    let ouder = "UPDATE sessies SET gebruikt = gebruikt - 7200";
+
+    s.sql(ouder);
+    let c = cookies(&s.vraag(Method::GET, "/api/v1/releases", None).await);
+    assert!(c.len() == 1 && c[0].starts_with(&s.cookie), "gewoon verlengd: {c:?}");
+
+    s.sql(ouder);
+    let r = s.vraag(Method::PUT, "/api/v1/wachtwoord", Some(r#"{"huidig":"lang genoeg","nieuw":"nog veel langer"}"#)).await;
+    assert_eq!((r.status().as_u16(), cookies(&r).len()), (204, 1));
+    s.cookie = cookie(&r);
+    assert_eq!(s.vraag(Method::GET, "/api/v1/releases", None).await.status(), 200);
+
+    s.sql(ouder);
+    let c = cookies(&s.vraag(Method::DELETE, "/api/v1/login", None).await);
+    assert!(c.len() == 1 && c[0].contains("Max-Age=0"), "{c:?}");
+}
+
 #[tokio::test]
 async fn raden_wordt_afgeremd() {
     let s = Server::ingelogd().await;
@@ -253,8 +275,11 @@ async fn caches_bewaren_niets_van_achter_de_login() {
     }
 }
 
+/// Wordt één keer uitgevoerd terwijl de app op een antwoord van Apple wacht.
+type Ingreep = Arc<Mutex<Option<Box<dyn FnOnce() + Send>>>>;
+
 /// Een nagemaakte zoekdienst van Apple: twee albums onder één barcode, en losse nummers.
-async fn nep_apple() -> (String, Arc<Mutex<Vec<String>>>) {
+async fn nep_apple(ingreep: Ingreep) -> (String, Arc<Mutex<Vec<String>>>) {
     use axum::{extract::{RawQuery, State}, http::{StatusCode, Uri}, response::IntoResponse, Router};
     let lied = |album: i64, id: i64, naam: &str, sec: i64| {
         serde_json::json!({"wrapperType": "track", "kind": "song", "collectionId": album, "trackId": id, "trackName": naam,
@@ -272,6 +297,9 @@ async fn nep_apple() -> (String, Arc<Mutex<Vec<String>>>) {
         let los = lied(30, 303, "Drie", 221);
         let q = format!("{}?{}", uri.path(), q.unwrap_or_default());
         g.lock().unwrap().push(q.clone());
+        if let Some(doe) = ingreep.lock().unwrap().take() {
+            doe();
+        }
         async move {
             let v = if q.contains("upc=0123456789012") { [ruim, gewoon].concat() }
                 else if q.contains("storing") { return StatusCode::FORBIDDEN.into_response() }
@@ -291,10 +319,16 @@ async fn nep_apple() -> (String, Arc<Mutex<Vec<String>>>) {
 }
 
 async fn met_nep_apple() -> (Server, Arc<Mutex<Vec<String>>>) {
-    let (basis, gezien) = nep_apple().await;
+    let (s, gezien, _) = met_ingreep().await;
+    (s, gezien)
+}
+
+async fn met_ingreep() -> (Server, Arc<Mutex<Vec<String>>>, Ingreep) {
+    let ingreep = Ingreep::default();
+    let (basis, gezien) = nep_apple(ingreep.clone()).await;
     let mut s = Server::met_apple(Apple::nieuw(Some("nl".into()), basis, Duration::ZERO)).await;
     s.cookie = cookie(&s.vraag(Method::POST, "/api/v1/wachtwoord", Some(WACHTWOORD)).await);
-    (s, gezien)
+    (s, gezien, ingreep)
 }
 
 const DRIE_NUMMERS: &str = "INSERT INTO tracks (release_id, position, title, duration) VALUES (1, '1', 'Een', '3:00'), (1, '2', 'Twee', '3:20'), (1, '3', 'Drie', '3:40');";
@@ -357,6 +391,51 @@ async fn apple_twijfel_bevestigen() {
     doe_alles(&s).await;
     let v: Value = s.vraag(Method::GET, "/api/v1/releases/1", None).await.json().await.unwrap();
     assert_eq!(v["tracks"][2]["apple"]["id"], 303, "na bevestigen ook het losse nummer");
+}
+
+/// Los zoeken duurt lang; wat je intussen zelf kiest mag de achtergrondtaak niet overschrijven.
+#[tokio::test]
+async fn apple_eigen_keuze_wint_van_los_zoeken() {
+    let (s, _, ingreep) = met_ingreep().await;
+    s.sql(&format!("INSERT INTO releases (id, title, artist, barcode) VALUES (1, 'Plaat', 'Band', '0 123456-789012'); {DRIE_NUMMERS}"));
+    let album = || async { s.vraag(Method::GET, "/api/v1/releases/1", None).await.json::<Value>().await.unwrap() };
+    let kies = |stand: &'static str, album: Option<i64>| {
+        let conn = s.state.db.clone();
+        let k = db::Koppeling { stand, album: album.map(|a| (a, "Plaat".into(), "Band".into())), handmatig: true, ..Default::default() };
+        *ingreep.lock().unwrap() = Some(Box::new(move || {
+            db::apple_bewaar(&mut conn.lock().unwrap(), 1, "nl", &k, true).unwrap();
+        }));
+    };
+    assert_eq!(crate::apple::stap(&s.state, false).await.ok(), Some(true));
+    assert_eq!(album().await["apple"]["album_id"], 10);
+
+    kies("gevonden", Some(20));
+    assert_eq!(crate::apple::stap(&s.state, false).await.ok(), Some(true));
+    let v = album().await;
+    assert_eq!((&v["apple"]["album_id"], &v["apple"]["los_gezocht"]), (&20.into(), &false.into()));
+    assert!(v["tracks"][2]["apple"].is_null(), "uitkomst van de vorige koppeling");
+
+    kies("niets", None);
+    assert_eq!(crate::apple::stap(&s.state, false).await.ok(), Some(true));
+    let v = album().await;
+    assert_eq!(v["apple"]["stand"], "niets");
+    assert!(v["tracks"].as_array().unwrap().iter().all(|t| t["apple"].is_null()));
+}
+
+/// SQLite geeft het nummer van een verwijderd album opnieuw uit, ook dat van de tracks.
+#[tokio::test]
+async fn apple_uitkomst_hoort_niet_bij_een_nieuw_album() {
+    let (s, _, ingreep) = met_ingreep().await;
+    s.sql(&format!("INSERT INTO releases (id, title, artist, barcode) VALUES (1, 'Plaat', 'Band', '0 123456-789012'); {DRIE_NUMMERS}"));
+    let conn = s.state.db.clone();
+    *ingreep.lock().unwrap() = Some(Box::new(move || {
+        let sql = format!("DELETE FROM releases; INSERT INTO releases (id, title, artist) VALUES (1, 'Anders', 'Iemand'); {DRIE_NUMMERS}");
+        conn.lock().unwrap().execute_batch(&sql).unwrap();
+    }));
+    assert_eq!(crate::apple::stap(&s.state, false).await.ok(), Some(true));
+    let v: Value = s.vraag(Method::GET, "/api/v1/releases/1", None).await.json().await.unwrap();
+    assert_eq!(v["title"], "Anders");
+    assert!(v["apple"].is_null() && v["tracks"].as_array().unwrap().iter().all(|t| t["apple"].is_null()));
 }
 
 #[tokio::test]

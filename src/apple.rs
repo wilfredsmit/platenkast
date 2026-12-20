@@ -189,13 +189,17 @@ fn lees(v: &[Value]) -> Vec<Album> {
 /* ---------- achtergrondtaak ---------- */
 
 /// Doet één stuk werk; `false` als er niets te doen is. De voortgang staat in de database, dus een herstart is geen probleem.
+/// Is het album tijdens het opzoeken veranderd, dan vervalt de uitkomst en bepaalt de volgende stap wat er nog moet gebeuren.
 pub async fn stap(s: &AppState, willekeurig: bool) -> Res<bool> {
     let land = s.apple.land()?;
     let volgende = db::apple_volgende(&s.db.lock().unwrap(), willekeurig)?;
     let Some((r, nieuw)) = volgende else { return Ok(false) };
     if nieuw {
         let k = s.apple.zoek(&r).await?;
-        db::apple_bewaar(&mut s.db.lock().unwrap(), r.id, land, &k, false)?;
+        let mut c = s.db.lock().unwrap();
+        if db::apple_ongewijzigd(&c, &r)? {
+            db::apple_bewaar(&mut c, r.id, land, &k, false)?;
+        }
         return Ok(true);
     }
     // Op een livealbum staat vaak geen "live" bij de nummers zelf; los zoeken zou de studioversie opleveren.
@@ -208,11 +212,18 @@ pub async fn stap(s: &AppState, willekeurig: bool) -> Res<bool> {
         let term = format!("{artiest} {}", koppel::kaal(&t.title));
         let v = s.apple.vraag("search", &[("term", &term), ("media", "music"), ("entity", "song"), ("limit", "25")]).await?;
         let v: Vec<Nummer> = v.iter().filter_map(nummer).collect();
+        let c = s.db.lock().unwrap();
+        if !db::apple_ongewijzigd(&c, &r)? {
+            return Ok(true);
+        }
         if let Some(j) = koppel::los(t, artiest, &v) {
-            db::apple_nummer(&s.db.lock().unwrap(), t.id, v[j].id, v[j].album_id)?;
+            db::apple_nummer(&c, t.id, v[j].id, v[j].album_id)?;
         }
     }
-    db::apple_los_gezocht(&s.db.lock().unwrap(), r.id)?;
+    let c = s.db.lock().unwrap();
+    if db::apple_ongewijzigd(&c, &r)? {
+        db::apple_los_gezocht(&c, r.id)?;
+    }
     Ok(true)
 }
 

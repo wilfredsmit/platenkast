@@ -225,7 +225,8 @@ pub async fn bewaak(State(s): State<AppState>, req: Request, next: Next) -> Res<
     if let Some(c) = cache {
         resp.headers_mut().entry(CACHE_CONTROL).or_insert(HeaderValue::from_static(c));
     }
-    if let Some(c) = verlengd {
+    // Na een nieuw wachtwoord of uitloggen stuurt de app zelf al een cookie; de oude mag die niet vervangen.
+    if let Some(c) = verlengd.filter(|_| !resp.headers().contains_key(SET_COOKIE)) {
         resp.headers_mut().append(SET_COOKIE, c);
     }
     Ok(resp)

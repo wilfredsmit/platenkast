@@ -429,6 +429,22 @@ pub fn apple_volgende(c: &Connection, willekeurig: bool) -> rusqlite::Result<Opt
     Ok(None)
 }
 
+/// Is dit nog hetzelfde album, met dezelfde koppeling, als toen `r` werd gelezen? Opzoeken duurt lang: intussen kun je zelf
+/// iets hebben gekozen, of het album hebben verwijderd, waarna SQLite het nummer aan een ander album kan geven.
+pub fn apple_ongewijzigd(c: &Connection, r: &Release) -> rusqlite::Result<bool> {
+    let Some(nu) = get(c, r.id)? else { return Ok(false) };
+    let koppeling = |r: &Release| r.apple.as_ref().map(|a| (a.stand.clone(), a.album_id, a.handmatig, a.los_gezocht));
+    Ok(nu.discogs_id == r.discogs_id
+        && nu.artist == r.artist
+        && nu.title == r.title
+        && nu.barcode == r.barcode
+        && koppeling(&nu) == koppeling(r)
+        && nu.tracks.len() == r.tracks.len()
+        && nu.tracks.iter().zip(&r.tracks).all(|(a, b)| {
+            a.id == b.id && a.title == b.title && a.artist == b.artist && a.duration == b.duration
+        }))
+}
+
 /// Bewaart een uitkomst. Zonder `vervang` blijft staan wat er intussen al is gekozen. Is het album of een nummer
 /// intussen verdwenen, dan verandert er niets en komt het vanzelf opnieuw aan de beurt.
 pub fn apple_bewaar(c: &mut Connection, id: i64, land: &str, k: &Koppeling, vervang: bool) -> rusqlite::Result<()> {
