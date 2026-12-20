@@ -47,6 +47,7 @@ fi
 BEWAARD=""
 if [ -x "$BIN" ] && ! cmp -s "$BIN" "$NIEUW"; then
   OUD="$(draaiende_versie)"
+  trap 'weer_aan "${BEWAARD:+$VORIGE}"' EXIT
   systemctl stop platenkast 2>/dev/null || true
   # Pas na een geslaagde kopie vervangt die de vorige.
   bewaar "$LIB/bezig" "$OUD"
@@ -56,10 +57,11 @@ if [ -x "$BIN" ] && ! cmp -s "$BIN" "$NIEUW"; then
   meld "versie $OUD bewaard"
 fi
 
-install -m 0755 "$NIEUW" "$BIN"
+zet_neer 0755 "$NIEUW" "$BIN"
 install -D -m 0644 deploy/platenkast.service "$LIB/platenkast.service"
-install -m 0644 deploy/platenkast.service "$SERVICE"
+zet_neer 0644 deploy/platenkast.service "$SERVICE"
 systemctl enable platenkast
+trap - EXIT
 start_service || true
 
 if wacht_op_gezond "$VERSIE\""; then
@@ -70,9 +72,11 @@ fi
 echo "Platenkast $VERSIE start niet goed. Laatste regels uit het logboek:" >&2
 toon_logboek >&2
 [ -n "$BEWAARD" ] || stop_met "de installatie is niet gelukt; je gegevens zijn niet gewijzigd."
+trap 'weer_aan "$VORIGE" ja' EXIT
 systemctl stop platenkast || true
 zet_programma_terug "$VORIGE"
 zet_database_terug "$VORIGE"
+trap - EXIT
 start_service || true
 if wacht_op_gezond ""; then stop_met "de update is teruggedraaid; versie $(cat "$VORIGE/versie") draait weer."; fi
 stop_met "ook de vorige versie start niet. Kijk in: journalctl -u platenkast"

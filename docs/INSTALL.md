@@ -74,6 +74,18 @@ Voor live scannen met de camera en voor hele nummers van Apple Music is HTTPS no
 
 De oude versie blijft draaien tot de nieuwe is gebouwd. Daarna wordt de vorige versie bewaard, met een kopie van de
 database. Start de nieuwe niet goed, dan komt de vorige **vanzelf** terug en meldt het script dat de update is mislukt.
+Dat geldt ook als het script halverwege afbreekt, bijvoorbeeld door een volle schijf: de app gaat dan weer aan. Maak ruimte
+vrij en probeer het opnieuw.
+
+Alleen als ook het terugzetten van de database niet lukt, blijft de app uit. Het script noemt dan de map waarin je database
+nog staat. Maak eerst ruimte vrij en zet hem daarna terug, hier vanuit `vorige`:
+
+    cd /var/lib/platenkast
+    mkdir -p oud && mv platenkast.db* oud/
+    for f in /usr/local/lib/platenkast/vorige/platenkast.db*; do
+      install -o platenkast -g platenkast -m 0640 "$f" .
+    done
+    systemctl start platenkast
 
 ## Terug naar de vorige versie
 

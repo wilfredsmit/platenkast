@@ -69,19 +69,55 @@ bewaar() {
   echo "$2" >"$1/versie"
 }
 
+# Zet bestand $2 neer als $3, met rechten $1. Pas als het compleet is vervangt het de vorige; mislukt het, dan blijft die staan.
+zet_neer() {
+  if ! install -m "$1" "$2" "$3.nieuw" || ! mv -f "$3.nieuw" "$3"; then
+    rm -f "$3.nieuw"
+    return 1
+  fi
+}
+
 zet_programma_terug() {
-  install -m 0755 "$1/platenkast" "$BIN"
-  [ ! -f "$1/platenkast.service" ] || install -m 0644 "$1/platenkast.service" "$SERVICE"
+  zet_neer 0755 "$1/platenkast" "$BIN" || return 1
+  [ ! -f "$1/platenkast.service" ] || zet_neer 0644 "$1/platenkast.service" "$SERVICE"
 }
 
 zet_database_terug() {
   local data f
   data="$(data_dir)"
   [ -f "$1/platenkast.db" ] || return 0
+  # Eerst alles ernaast zetten: mislukt dat, bijvoorbeeld door een volle schijf, dan blijft de huidige database heel.
+  for f in platenkast.db platenkast.db-wal; do
+    if [ -f "$1/$f" ] && ! install -o platenkast -g platenkast -m 0640 "$1/$f" "$data/$f.terug"; then
+      rm -f "$data/platenkast.db.terug" "$data/platenkast.db-wal.terug"
+      return 1
+    fi
+  done
   rm -f "$data/platenkast.db" "$data/platenkast.db-wal" "$data/platenkast.db-shm"
   for f in platenkast.db platenkast.db-wal; do
-    [ ! -f "$1/$f" ] || install -o platenkast -g platenkast -m 0640 "$1/$f" "$data/$f"
+    [ ! -f "$data/$f.terug" ] || mv -f "$data/$f.terug" "$data/$f" || return 1
   done
+}
+
+# Vangnet voor zolang de app stilstaat: trap 'weer_aan ...' EXIT. Breekt het script af, dan gaat de app toch weer aan.
+# $1 = map met de versie die terug moet; leeg zolang het programma nog niet is vervangen. $2 = niet leeg: ook de database.
+weer_aan() {
+  trap - EXIT
+  set +e
+  echo "FOUT: het script is afgebroken terwijl de app stilstond. Is de schijf vol? Kijk met: df -h" >&2
+  if [ -z "$1" ]; then
+    rm -rf "$LIB/bezig" # een halve kopie
+  else
+    systemctl stop platenkast
+    zet_programma_terug "$1"
+    if [ -n "${2:-}" ] && ! zet_database_terug "$1"; then
+      stop_met "de database is niet teruggezet en de app staat uit. Je collectie staat nog in $1. Zie 'Bijwerken' in docs/INSTALL.md om die terug te zetten."
+    fi
+  fi
+  start_service
+  wacht_op_gezond "" || stop_met "de app start niet. Kijk in: journalctl -u platenkast"
+  [ "$1" != "$LIB/bezig" ] || rm -rf "$LIB/bezig"
+  stop_met "het is niet gelukt; versie $(draaiende_versie) draait weer, met je collectie."
 }
 
 toon_logboek() { journalctl -u platenkast -n 15 --no-pager -o cat 2>/dev/null || true; }

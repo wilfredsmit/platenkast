@@ -24,8 +24,11 @@ hoofd() {
     [[ "$antwoord" =~ ^[jJ] ]] || stop_met "gestopt; er is niets gewijzigd."
   fi
 
+  trap 'weer_aan ""' EXIT
   systemctl stop platenkast || true
   bewaar "$LIB/bezig" "$nu"
+  # Vanaf hier is de huidige versie compleet bewaard. De database hoeft pas terug als die is vervangen.
+  trap 'weer_aan "$LIB/bezig"' EXIT
   zet_programma_terug "$VORIGE"
   start_service || true
   if ! wacht_op_gezond ""; then
@@ -39,6 +42,7 @@ hoofd() {
       [[ ! "$antwoord" =~ ^[jJ] ]] || met_database=1
     fi
     if [ -n "$met_database" ]; then
+      trap 'weer_aan "$LIB/bezig" ja' EXIT
       zet_database_terug "$VORIGE"
       start_service || true
     fi
@@ -46,12 +50,14 @@ hoofd() {
       systemctl stop platenkast || true
       zet_programma_terug "$LIB/bezig"
       zet_database_terug "$LIB/bezig"
+      trap - EXIT
       rm -rf "$LIB/bezig"
       start_service || true
       wacht_op_gezond "" || stop_met "versie $nu start ook niet meer. Kijk in: journalctl -u platenkast"
       stop_met "teruggaan is niet gelukt; versie $nu draait weer, met je huidige collectie."
     fi
   fi
+  trap - EXIT
   rm -rf "$VORIGE"
   mv "$LIB/bezig" "$VORIGE"
   meld "versie $oud draait weer. Versie $nu is bewaard; dit script nog eens uitvoeren zet die terug."
