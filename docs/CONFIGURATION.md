@@ -46,3 +46,10 @@ In een unprivileged LXC moet een gekoppelde map op de host van de juiste (versch
 
 Gebruik altijd `systemctl edit platenkast`. Het bestand `/etc/systemd/system/platenkast.service` zelf wordt bij elke
 update vervangen. Had je dat toch aangepast, dan bewaart de update jouw versie als `/etc/platenkast.service-<datum>`.
+
+De service is streng afgeschermd: de app heeft geen rechten van root en kan alleen bij wat hij nodig heeft. Wil je toch
+een poort onder 1024 gebruiken, zoals `BIND=0.0.0.0:80`, zet dan in `systemctl edit platenkast`:
+
+    [Service]
+    CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+    AmbientCapabilities=CAP_NET_BIND_SERVICE

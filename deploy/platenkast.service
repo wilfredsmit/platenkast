@@ -21,6 +21,24 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths=/var/lib/platenkast
+# Wat de app nooit nodig heeft, is dicht: mocht iemand via een lek binnenkomen, dan kan die hier weinig mee.
+# Geen rechten van root, ook niet voor een poort onder 1024; zie docs/CONFIGURATION.md.
+CapabilityBoundingSet=
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+# Netlink is voor het opzoeken van adressen, AF_UNIX voor het logboek en de naamdienst.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+# Een geweigerde systeemaanroep geeft een fout in plaats van dat de app wordt afgebroken.
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target
