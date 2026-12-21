@@ -482,6 +482,7 @@ mod tests {
                 medium: medium.into(),
                 cover: cover.map(|c| c.0.into()),
                 notes: "regel 1\nregel 2".into(),
+                artiesten: vec![db::Artiest { id: 11, naam: "Band".into() }],
                 tracks: vec![
                     Track { position: "A1".into(), title: "Een".into(), duration: "3:21".into(), artist: "".into(), ..Default::default() },
                     Track { position: "A2".into(), title: "Twee".into(), duration: "".into(), artist: "Gast".into(), ..Default::default() },
@@ -669,6 +670,28 @@ mod tests {
         assert_eq!(e.files(), 2, "alle hoezen staan in de hoezenmap zelf");
         // Ook zonder Discogs-nummer wordt een album herkend.
         assert_eq!(ok(e.apply(&f, false)).overgeslagen, 5);
+    }
+
+    #[test]
+    fn artiesten_gaan_mee() {
+        let a = Env::new();
+        a.add(1, "CD", None);
+        let f = a.export(&[]);
+        let b = Env::new();
+        ok(b.apply(&f, false));
+        assert_eq!(b.albums()[0].artiesten, [db::Artiest { id: 11, naam: "Band".into() }]);
+
+        // Een export van voor 0.13, of met onbruikbare artiesten: wat er al bekend was, blijft staan.
+        for artiesten in ["", r#","artiesten":[{"id":-1,"naam":"x"},{"id":5,"naam":" "},{"naam":"Geen nummer"}]"#] {
+            let json = format!(r#"{{"formaat":"platenkast-export","versie":1,"albums":[{{"title":"x","medium":"CD","discogs_id":1{artiesten}}}]}}"#);
+            ok(b.apply(&zip_of(&[("collectie.json", json.as_bytes())]), true));
+            assert_eq!(b.albums()[0].artiesten.len(), 1);
+        }
+        // Een nieuwere naam van dezelfde artiest wordt overgenomen, bij al zijn albums.
+        let json = br#"{"formaat":"platenkast-export","versie":1,"albums":[{"title":"y","medium":"LP","discogs_id":2,"artiesten":[{"id":11,"naam":"Band Nieuw"},{"id":12,"naam":"Gast"}]}]}"#;
+        ok(b.apply(&zip_of(&[("collectie.json", json)]), false));
+        let v = b.albums();
+        assert_eq!((v[0].artiesten[0].naam.as_str(), v[1].artiesten.len()), ("Band Nieuw", 2));
     }
 
     #[test]

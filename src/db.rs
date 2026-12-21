@@ -26,6 +26,14 @@ pub struct AppleNummer {
     pub url: String,
 }
 
+/// Een artiest van Discogs, op zijn Discogs-nummer.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, utoipa::ToSchema)]
+#[serde(default)]
+pub struct Artiest {
+    pub id: i64,
+    pub naam: String,
+}
+
 /// Wat er op Apple Music bij een album is gevonden.
 #[derive(Serialize, Deserialize, Clone, Default, Debug, utoipa::ToSchema)]
 #[serde(default)]
@@ -63,6 +71,9 @@ pub struct Release {
     pub cover: Option<String>,
     pub notes: String,
     pub added_at: String,
+    /// De artiesten volgens Discogs, in hun volgorde. Ontbreekt in lijsten, en zolang ze nog niet bekend zijn.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub artiesten: Vec<Artiest>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tracks: Vec<Track>,
     /// Ontbreekt in lijsten, en zolang het album nog niet is opgezocht.
@@ -86,6 +97,7 @@ pub struct NewRelease {
     pub barcode: String,
     pub cover: Option<String>,
     pub notes: String,
+    pub artiesten: Vec<Artiest>,
     pub tracks: Vec<Track>,
 }
 
@@ -136,12 +148,19 @@ fn map(r: &Row) -> rusqlite::Result<Release> {
         cover: r.get(13)?,
         notes: r.get(14)?,
         added_at: r.get(15)?,
+        artiesten: vec![],
         tracks: vec![],
         apple: None,
     })
 }
 
 fn with_tracks(c: &Connection, mut rel: Release) -> rusqlite::Result<Release> {
+    let mut st = c.prepare_cached(
+        "SELECT a.discogs_id, a.naam FROM release_artiesten r JOIN artiesten a ON a.discogs_id = r.artiest_id \
+         WHERE r.release_id = ?1 ORDER BY r.plek",
+    )?;
+    rel.artiesten =
+        st.query_map([rel.id], |r| Ok(Artiest { id: r.get(0)?, naam: r.get(1)? }))?.collect::<Result<Vec<_>, _>>()?;
     rel.apple = c
         .query_row(
             "SELECT stand, album_id, titel, artiest, land, handmatig, los_gezocht FROM apple_albums WHERE release_id = ?1",
@@ -291,9 +310,28 @@ pub fn insert(c: &mut Connection, n: &NewRelease) -> rusqlite::Result<i64> {
         ],
     )?;
     let id = tx.last_insert_rowid();
+    zet_artiesten(&tx, id, &n.artiesten)?;
     insert_tracks(&tx, id, &n.tracks)?;
     tx.commit()?;
     Ok(id)
+}
+
+/// Legt vast welke artiesten op een album staan, en werkt hun naam bij. Een lege lijst laat staan wat er al was.
+pub fn zet_artiesten(c: &Connection, id: i64, artiesten: &[Artiest]) -> rusqlite::Result<()> {
+    let geldig: Vec<&Artiest> = artiesten.iter().filter(|a| a.id > 0 && !a.naam.trim().is_empty()).collect();
+    if geldig.is_empty() {
+        return Ok(());
+    }
+    c.execute("DELETE FROM release_artiesten WHERE release_id = ?1", [id])?;
+    let mut naam = c.prepare_cached(
+        "INSERT INTO artiesten (discogs_id, naam) VALUES (?1, ?2) ON CONFLICT (discogs_id) DO UPDATE SET naam = excluded.naam",
+    )?;
+    let mut op = c.prepare_cached("INSERT INTO release_artiesten (release_id, plek, artiest_id) VALUES (?1, ?2, ?3)")?;
+    for (plek, a) in geldig.into_iter().enumerate() {
+        naam.execute(params![a.id, a.naam.trim()])?;
+        op.execute(params![id, plek as i64, a.id])?;
+    }
+    Ok(())
 }
 
 fn insert_tracks(c: &Connection, id: i64, tracks: &[Track]) -> rusqlite::Result<()> {
@@ -353,6 +391,7 @@ pub fn restore(c: &Connection, r: &Release) -> rusqlite::Result<i64> {
         ],
     )?;
     let id = c.last_insert_rowid();
+    zet_artiesten(c, id, &r.artiesten)?;
     insert_tracks(c, id, &r.tracks)?;
     apple_uit_export(c, id, r)?;
     Ok(id)
@@ -371,6 +410,7 @@ pub fn replace(c: &Connection, id: i64, r: &Release) -> rusqlite::Result<Option<
             r.formats, r.medium, r.barcode, r.cover, r.notes, r.added_at
         ],
     )?;
+    zet_artiesten(c, id, &r.artiesten)?;
     c.execute("DELETE FROM tracks WHERE release_id = ?1", [id])?;
     insert_tracks(c, id, &r.tracks)?;
     apple_uit_export(c, id, r)?;

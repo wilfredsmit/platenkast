@@ -1,4 +1,4 @@
-use crate::db::{InKast, NewRelease, Track};
+use crate::db::{Artiest, InKast, NewRelease, Track};
 use crate::AppError;
 use reqwest::header::AUTHORIZATION;
 use serde::Serialize;
@@ -73,6 +73,15 @@ fn artists(v: &Value) -> String {
         }
     }
     out
+}
+
+/// De artiesten met hun Discogs-nummer; ook "Various", dat een eigen nummer heeft.
+fn artiesten(v: &Value) -> Vec<Artiest> {
+    v.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|a| Some(Artiest { id: a["id"].as_i64().filter(|i| *i > 0)?, naam: clean(a["name"].as_str()?) }))
+        .collect()
 }
 
 fn track(t: &Value) -> Track {
@@ -154,6 +163,7 @@ pub fn parse_release(discogs_id: i64, v: &Value) -> NewRelease {
         barcode,
         cover: None,
         notes: String::new(),
+        artiesten: artiesten(&v["artists"]),
         tracks: tracks(v),
     }
 }
@@ -279,7 +289,7 @@ mod tests {
     fn sample() -> Value {
         json!({
             "title": "Voorbeeldalbum", "year": 1975, "country": "Netherlands",
-            "artists": [{"name": "Band (2)", "join": "&"}, {"name": "Gast", "join": ""}],
+            "artists": [{"id": 11, "name": "Band (2)", "join": "&"}, {"id": 12, "name": "Gast", "join": ""}, {"name": "Zonder nummer"}],
             "labels": [{"name": "Label (3)", "catno": "ABC 123"}],
             "genres": ["Rock"], "styles": ["Prog Rock"],
             "formats": [{"name": "Vinyl", "qty": "1", "descriptions": ["LP", "Album"]}],
@@ -300,7 +310,9 @@ mod tests {
     fn parse_en_opslaan() {
         let v = sample();
         let n = parse_release(42, &v);
-        assert_eq!(n.artist, "Band & Gast");
+        assert_eq!(n.artist, "Band & Gast, Zonder nummer");
+        let a = |id: i64, naam: &str| db::Artiest { id, naam: naam.into() };
+        assert_eq!(n.artiesten, [a(11, "Band"), a(12, "Gast")]);
         assert_eq!(n.label, "Label");
         assert_eq!(n.medium, "LP");
         assert_eq!(n.formats, "Vinyl, LP, Album");
@@ -313,6 +325,8 @@ mod tests {
         let id = db::insert(&mut c, &n).unwrap();
         assert!(db::find_by_discogs(&c, 42).unwrap().is_some());
         assert_eq!(db::get(&c, id).unwrap().unwrap().tracks.len(), 3);
+        assert_eq!(db::get(&c, id).unwrap().unwrap().artiesten, n.artiesten);
+        assert!(db::list(&c, "", "", "", 10, 0).unwrap().0[0].artiesten.is_empty(), "niet in lijsten");
         assert_eq!(db::list(&c, "deel twee", "", "", 10, 0).unwrap().1, 1);
         assert_eq!(db::list(&c, "", "CD", "", 10, 0).unwrap().1, 0);
         assert_eq!(db::list(&c, "", "", "", 10, 0).unwrap().1, 1);
@@ -320,8 +334,8 @@ mod tests {
         db::update(&c, id, Some("CD"), None).unwrap();
         assert_eq!(db::list(&c, "", "CD", "", 10, 0).unwrap().1, 1);
         assert!(db::delete(&c, id).unwrap().is_some());
-        let tracks: i64 = c.query_row("SELECT COUNT(*) FROM tracks", [], |r| r.get(0)).unwrap();
-        assert_eq!(tracks, 0);
+        let tel = |t: &str| -> i64 { c.query_row(&format!("SELECT COUNT(*) FROM {t}"), [], |r| r.get(0)).unwrap() };
+        assert_eq!((tel("tracks"), tel("release_artiesten"), tel("artiesten")), (0, 0, 2), "de artiesten zelf blijven");
     }
 
     #[test]
