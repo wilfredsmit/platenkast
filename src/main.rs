@@ -1,4 +1,5 @@
 mod apple;
+mod artiest;
 mod backup;
 mod db;
 mod discogs;
@@ -416,6 +417,7 @@ async fn start() -> Result<(), String> {
     };
     tokio::spawn(nacht::bewaak(state.clone()));
     tokio::spawn(apple::bewaak(state.clone()));
+    tokio::spawn(artiest::bewaak(state.clone()));
     tokio::spawn(backup::bewaak(state.pending.clone()));
 
     let bind = env::var("BIND").unwrap_or_else(|_| "0.0.0.0:8080".into());

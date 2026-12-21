@@ -1,0 +1,56 @@
+//! Vult op de achtergrond aan welke artiesten op een album staan: voor albums van vóór 0.13.0 en uit oude exports.
+//!
+//! Haalt zo'n album opnieuw op bij Discogs, met een pauze ertussen. Discogs staat 60 verzoeken per minuut toe; zo blijft er
+//! ruimte over voor je eigen zoekacties. De voortgang staat in de database, dus een herstart is geen probleem.
+
+use crate::{db, discogs, AppState, Res};
+use std::time::Duration;
+use tokio::time::sleep;
+
+const TUSSENPOOS: Duration = Duration::from_secs(3);
+/// Zo vaak kijkt de achtergrondtaak of er albums bij zijn gekomen, bijvoorbeeld uit een oude export.
+const RUST: Duration = Duration::from_secs(5 * 60);
+/// Wachttijd na een storing; verdubbelt tot het maximum.
+const STRAF: Duration = Duration::from_secs(60);
+const STRAF_MAX: Duration = Duration::from_secs(30 * 60);
+
+/// Vult één album aan; `false` als er niets te doen is.
+pub async fn stap(s: &AppState, willekeurig: bool) -> Res<bool> {
+    let volgende = db::artiesten_volgende(&s.db.lock().unwrap(), willekeurig)?;
+    let Some((id, discogs_id)) = volgende else { return Ok(false) };
+    let artiesten = match s.discogs.release(discogs_id).await {
+        Ok(v) => discogs::parse_release(discogs_id, &v).artiesten,
+        // Niet meer op Discogs: dan zijn er ook geen artiesten te vinden.
+        Err(e) if e.0 == 404 => vec![],
+        Err(e) => return Err(e),
+    };
+    db::artiesten_aangevuld(&mut s.db.lock().unwrap(), id, discogs_id, &artiesten)?;
+    Ok(true)
+}
+
+pub async fn bewaak(s: AppState) {
+    if !s.discogs.heeft_token() {
+        tracing::info!("zonder Discogs-token worden de artiesten van bestaande albums niet aangevuld");
+        return;
+    }
+    let mut straf = STRAF;
+    let mut mislukt = false;
+    loop {
+        // Na een fout een willekeurig album: zo houdt één lastig album de rest niet tegen.
+        let uitkomst = stap(&s, mislukt).await;
+        mislukt = uitkomst.is_err();
+        let wacht = match uitkomst {
+            Ok(meer) => {
+                straf = STRAF;
+                if meer { TUSSENPOOS } else { RUST }
+            }
+            Err(e) => {
+                tracing::warn!("artiesten aanvullen onderbroken, over {} minuten verder: {}", straf.as_secs() / 60, e.1);
+                let w = straf;
+                straf = (straf * 2).min(STRAF_MAX);
+                w
+            }
+        };
+        sleep(wacht).await;
+    }
+}

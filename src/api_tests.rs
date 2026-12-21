@@ -18,11 +18,14 @@ impl Server {
         Self::met_apple(Apple::nieuw(None, String::new(), Duration::ZERO)).await
     }
     async fn met_apple(apple: Apple) -> Self {
+        Self::met(apple, Discogs::new(None)).await
+    }
+    async fn met(apple: Apple, discogs: Discogs) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let conn = db::init(&dir.path().join("test.db"), &dir.path().join("backups")).unwrap();
         let state = AppState {
             db: Arc::new(Mutex::new(conn)),
-            discogs: Arc::new(Discogs::new(None)),
+            discogs: Arc::new(discogs),
             apple: Arc::new(apple),
             covers: dir.path().to_path_buf(),
             tmp: dir.path().to_path_buf(),
@@ -460,4 +463,50 @@ async fn apple_uitgeschakeld() {
     for (m, b) in [(Method::GET, None), (Method::PUT, Some(r#"{"album_id":1}"#)), (Method::POST, None), (Method::DELETE, None)] {
         assert_eq!(s.vraag(m, "/api/v1/releases/1/apple", b).await.status(), 503);
     }
+}
+
+/// Discogs met album 1 (twee artiesten), 2 (bestaat niet meer), 3 (geen artiesten) en 5 (storing).
+async fn nep_discogs() -> (String, Arc<Mutex<Vec<String>>>) {
+    use axum::{extract::State, http::{StatusCode, Uri}, response::IntoResponse, Router};
+    let gezien: Arc<Mutex<Vec<String>>> = Default::default();
+    let app = Router::new().fallback(|State(g): State<Arc<Mutex<Vec<String>>>>, uri: Uri| async move {
+        g.lock().unwrap().push(uri.path().to_string());
+        match uri.path() {
+            "/releases/1" => axum::Json(serde_json::json!({"title": "Een", "artists": [
+                {"id": 11, "name": "Band (2)", "join": "&"}, {"id": 12, "name": "Gast", "join": ""}]})).into_response(),
+            "/releases/3" => axum::Json(serde_json::json!({"title": "Drie", "artists": []})).into_response(),
+            "/releases/5" => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+            _ => StatusCode::NOT_FOUND.into_response(),
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let basis = format!("http://{}", listener.local_addr().unwrap());
+    let app = app.with_state(gezien.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (basis, gezien)
+}
+
+#[tokio::test]
+async fn artiesten_van_bestaande_albums_aanvullen() {
+    let (basis, gezien) = nep_discogs().await;
+    let s = Server::met(Apple::nieuw(None, String::new(), Duration::ZERO), Discogs::met_basis(Some("token".into()), basis)).await;
+    s.sql("INSERT INTO releases (id, discogs_id, title) VALUES (1, 1, 'Een'), (2, 2, 'Twee'), (3, 3, 'Drie'), (4, NULL, 'Zelf');");
+    let artiesten = |id| db::get(&s.state.db.lock().unwrap(), id).unwrap().unwrap().artiesten;
+
+    // Hoort het nummer intussen bij een ander album, dan verandert er niets.
+    db::artiesten_aangevuld(&mut s.state.db.lock().unwrap(), 1, 99, &[db::Artiest { id: 7, naam: "Fout".into() }]).unwrap();
+    assert!(artiesten(1).is_empty());
+
+    while crate::artiest::stap(&s.state, false).await.unwrap_or_else(|e| panic!("{}", e.1)) {}
+    let a = |id: i64, naam: &str| db::Artiest { id, naam: naam.into() };
+    assert_eq!(artiesten(1), [a(11, "Band"), a(12, "Gast")]);
+    assert!(artiesten(2).is_empty() && artiesten(3).is_empty() && artiesten(4).is_empty());
+    let mut v = gezien.lock().unwrap().clone();
+    v.sort();
+    assert_eq!(v, ["/releases/1", "/releases/2", "/releases/3"], "elk album één keer, zonder Discogs-nummer niet");
+
+    // Een storing telt niet als "geen artiesten": het album komt later opnieuw aan de beurt.
+    s.sql("INSERT INTO releases (id, discogs_id, title) VALUES (5, 5, 'Stuk');");
+    assert_eq!(crate::artiest::stap(&s.state, false).await.err().unwrap().0, 502);
+    assert_eq!(db::artiesten_volgende(&s.state.db.lock().unwrap(), false).unwrap(), Some((5, 5)));
 }

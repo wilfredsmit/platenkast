@@ -11,6 +11,7 @@ Waarom Platenkast zo in elkaar zit, en waar het bewust afwijkt van de oorspronke
     src/login.rs           wachtwoord, sessies en bewaking van alle adressen
     src/discogs.rs         koppeling met Discogs
     src/apple.rs           opzoeken bij Apple Music, op de achtergrond
+    src/artiest.rs         artiesten van oudere albums aanvullen, op de achtergrond
     src/koppel.rs          bepaalt welk album en nummer bij elkaar horen
     src/backup.rs          export en import
     src/nacht.rs           automatische back-ups

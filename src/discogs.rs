@@ -183,12 +183,15 @@ fn mislukt(melding: &str, oorzaak: reqwest::Error) -> AppError {
 
 impl Discogs {
     pub fn new(token: Option<String>) -> Self {
+        Self::met_basis(token, std::env::var("DISCOGS_API_URL").unwrap_or_else(|_| DEFAULT_API.into()))
+    }
+
+    pub fn met_basis(token: Option<String>, base: String) -> Self {
         let http = reqwest::Client::builder()
             .user_agent(concat!("Platenkast/", env!("CARGO_PKG_VERSION"), " +self-hosted"))
             .timeout(Duration::from_secs(25))
             .build()
             .expect("HTTP-client");
-        let base = std::env::var("DISCOGS_API_URL").unwrap_or_else(|_| DEFAULT_API.into());
         Self { http, token, base }
     }
 

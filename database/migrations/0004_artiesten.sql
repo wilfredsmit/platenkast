@@ -3,8 +3,8 @@ CREATE TABLE artiesten (
   discogs_id INTEGER PRIMARY KEY,
   naam TEXT NOT NULL
 );
--- Welke artiesten op een album staan, in de volgorde van Discogs. Een album met een Discogs-nummer
--- zonder rijen hier is nog niet aangevuld.
+-- Welke artiesten op een album staan, in de volgorde van Discogs. Een album met een Discogs-nummer zonder rijen hier
+-- en zonder rij in artiesten_onbekend wordt nog aangevuld.
 CREATE TABLE release_artiesten (
   release_id INTEGER NOT NULL REFERENCES releases(id) ON DELETE CASCADE,
   plek INTEGER NOT NULL,
@@ -12,3 +12,7 @@ CREATE TABLE release_artiesten (
   PRIMARY KEY (release_id, plek)
 );
 CREATE INDEX release_artiesten_artiest ON release_artiesten(artiest_id);
+-- Albums waarvoor Discogs geen artiesten gaf, of die daar niet meer bestaan; die worden niet opnieuw gevraagd.
+CREATE TABLE artiesten_onbekend (
+  release_id INTEGER PRIMARY KEY REFERENCES releases(id) ON DELETE CASCADE
+);

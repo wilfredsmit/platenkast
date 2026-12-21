@@ -37,8 +37,9 @@ Swagger UI is. Lees dat voordat je zoiets voorstelt.
 
 **Backend.** `main.rs` bevat `AppState`, de collectie-API en de router; andere modules leveren hun eigen handlers. Er is
 één SQLite-verbinding achter een gewone `std::sync::Mutex`: houd die nooit vast over een `.await`. Handlers halen eerst
-externe gegevens op en pakken de database daarna kort. Drie achtergrondtaken starten in `start()`: `nacht::bewaak`
-(automatische back-ups), `apple::bewaak` (opzoeken bij Apple Music) en `backup::bewaak` (verlopen imports opruimen).
+externe gegevens op en pakken de database daarna kort. Vier achtergrondtaken starten in `start()`: `nacht::bewaak`
+(automatische back-ups), `apple::bewaak` (opzoeken bij Apple Music), `artiest::bewaak` (artiesten van oudere albums
+aanvullen bij Discogs) en `backup::bewaak` (verlopen imports opruimen).
 
 **Fouten.** Handlers geven `Res<T>`. Elke andere fout wordt met `?` vanzelf een 500: de oorzaak gaat naar het logboek en
 de gebruiker ziet alleen een foutnummer. Gebruik `AppError::new(status, melding)` als de gebruiker de melding moet zien.

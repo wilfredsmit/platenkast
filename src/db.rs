@@ -347,6 +347,44 @@ fn insert_tracks(c: &Connection, id: i64, tracks: &[Track]) -> rusqlite::Result<
     Ok(())
 }
 
+/// Het volgende album met een Discogs-nummer waarvan de artiesten nog niet bekend zijn, het nieuwste eerst.
+pub fn artiesten_volgende(c: &Connection, willekeurig: bool) -> rusqlite::Result<Option<(i64, i64)>> {
+    let volgorde = if willekeurig { "RANDOM()" } else { "id DESC" };
+    c.query_row(
+        &format!(
+            "SELECT id, discogs_id FROM releases WHERE discogs_id IS NOT NULL \
+             AND id NOT IN (SELECT release_id FROM release_artiesten) AND id NOT IN (SELECT release_id FROM artiesten_onbekend) \
+             ORDER BY {volgorde} LIMIT 1"
+        ),
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .optional()
+}
+
+/// Bewaart de artiesten die bij Discogs zijn opgehaald. Zonder bruikbare artiesten wordt het album niet nog eens gevraagd.
+/// Is het album intussen verwijderd, al aangevuld, of heeft SQLite het nummer aan een ander album gegeven, dan verandert er
+/// niets.
+pub fn artiesten_aangevuld(c: &mut Connection, id: i64, discogs_id: i64, artiesten: &[Artiest]) -> rusqlite::Result<()> {
+    let tx = c.transaction()?;
+    let open: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM releases WHERE id = ?1 AND discogs_id = ?2 \
+         AND id NOT IN (SELECT release_id FROM release_artiesten))",
+        params![id, discogs_id],
+        |r| r.get(0),
+    )?;
+    if !open {
+        return Ok(());
+    }
+    zet_artiesten(&tx, id, artiesten)?;
+    tx.execute(
+        "INSERT OR IGNORE INTO artiesten_onbekend (release_id) \
+         SELECT ?1 WHERE NOT EXISTS (SELECT 1 FROM release_artiesten WHERE release_id = ?1)",
+        [id],
+    )?;
+    tx.commit()
+}
+
 /* ---------- export en import ---------- */
 
 pub fn now(c: &Connection) -> rusqlite::Result<String> {
