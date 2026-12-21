@@ -55,6 +55,10 @@ overeenkomen, en `db.rs` bewaart de uitkomst. Alle verzoeken gaan door één wac
 limiet van Apple. Een storing mag nooit als "niet gevonden" worden opgeslagen. Links worden niet bewaard maar gemaakt uit
 land en ID.
 
+**Artiesten.** Albums bewaren de Discogs-nummers van hun artiesten (`release_artiesten`); `artiest.rs` vult die aan voor
+oudere albums en haalt via `wiki.rs` (Wikidata P1953, dan nl- of en-Wikipedia) een korte tekst op. Artiest 194 is
+*Various* en krijgt geen tekst. Ook hier: een storing wordt nooit als "geen artikel" bewaard.
+
 **Export en import.** `backup.rs` serialiseert `db::Release` rechtstreeks, en `nacht.rs` gebruikt dezelfde export. Een
 nieuw veld op een album raakt dus ook het exportformaat; oude exports moeten leesbaar blijven. Importeren gaat in twee
 stappen (uploaden, bevestigen) en verandert niets als er iets misgaat.
@@ -74,8 +78,9 @@ kind aan `h()`, nooit als HTML. De speler van Apple staat buiten `#app`, zodat m
 - **Databasewijziging:** altijd een nieuw bestand in `database/migrations/`, aangemeld in `MIGRATIES` in `migratie.rs`.
   Wijzig een uitgebrachte migratie nooit.
 - **Nieuwe instelling:** ook in `config/platenkast.example.env` en `docs/CONFIGURATION.md`.
-- **Externe diensten in tests:** nooit de echte. `DISCOGS_API_URL` en `APPLE_API_URL` wijzen naar een nagemaakte server
-  (`frontend-tests/hulp/kast.js`); de Rust-tests hebben `nep_apple` in `api_tests.rs`.
+- **Externe diensten in tests:** nooit de echte. `DISCOGS_API_URL`, `APPLE_API_URL`, `WIKIDATA_API_URL` en
+  `WIKIPEDIA_API_URL` wijzen naar een nagemaakte server (`frontend-tests/hulp/kast.js`); de Rust-tests hebben
+  `nep_apple`, `nep_discogs` en `nep_wiki` in `api_tests.rs`.
 
 ## Uitbrengen
 

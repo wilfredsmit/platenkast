@@ -32,6 +32,12 @@ een abonnement en een https-adres: log één keer per browser in, in de speler z
 In het menu staat onder *Apple Music* hoe ver het opzoeken is, en welke albums je zelf kunt nakijken. Het land stel je in
 met `APPLE_LAND`, zie [Instellingen](docs/CONFIGURATION.md).
 
+## Artiesten
+
+Klik op de naam van een artiest voor een pagina met al zijn albums in je collectie en, als die er is, een korte tekst uit
+Wikipedia (Nederlands, anders Engels). Platenkast zoekt die teksten op de achtergrond op via Wikidata. Wil je dat niet,
+zet dan `ARTIEST_INFO=uit`, zie [Instellingen](docs/CONFIGURATION.md).
+
 ## Export en import
 
 Via *Export en import*, in het menu rechtsboven (op een telefoon onderaan elke pagina).

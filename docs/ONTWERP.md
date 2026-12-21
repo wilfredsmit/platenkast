@@ -11,7 +11,8 @@ Waarom Platenkast zo in elkaar zit, en waar het bewust afwijkt van de oorspronke
     src/login.rs           wachtwoord, sessies en bewaking van alle adressen
     src/discogs.rs         koppeling met Discogs
     src/apple.rs           opzoeken bij Apple Music, op de achtergrond
-    src/artiest.rs         artiesten van oudere albums aanvullen, op de achtergrond
+    src/artiest.rs         artiestpagina, en artiesten en Wikipedia-teksten aanvullen op de achtergrond
+    src/wiki.rs            korte tekst over een artiest uit Wikipedia, via Wikidata
     src/koppel.rs          bepaalt welk album en nummer bij elkaar horen
     src/backup.rs          export en import
     src/nacht.rs           automatische back-ups
@@ -74,6 +75,20 @@ behalve bij livealbums, omdat je dan vaak de studioversie zou krijgen.
 Het afspelen doet de speler van Apple in een kader. Een eigen speler (MusicKit) vraagt een betaald ontwikkelaarsaccount en
 een geheime sleutel op de server. De opgeslagen ID's zijn daar later ook voor te gebruiken. Links worden niet bewaard
 maar uit land en ID gemaakt, zodat een importbestand nooit een vreemde link kan binnenbrengen.
+
+## Artiesten: Wikipedia in plaats van Last.fm
+
+Elke artiest heeft een eigen pagina met je albums en een korte tekst uit Wikipedia. Discogs geeft elke artiest een
+nummer, en Wikidata legt bij veel artiesten dat nummer vast (eigenschap P1953). Daarmee vindt de app het juiste artikel
+zonder op naam te gokken: eerst het Nederlandse, anders het Engelse. Er is geen account of sleutel voor nodig, en de
+tekst mag onder CC BY-SA 4.0 worden getoond, met de bron erbij.
+
+Last.fm vraagt een eigen API-sleutel, staat alleen niet-commercieel gebruik toe en levert geen foto's meer. Zijn
+biografieën komen bovendien grotendeels uit Wikipedia. MusicBrainz was in de proef vaak overbelast.
+
+Het opzoeken gebeurt op de achtergrond, één artiest per paar seconden, en wordt bewaard: de pagina werkt dus zonder
+internet. Na 90 dagen wordt een tekst opnieuw opgehaald. Een storing telt nooit als "geen artikel". Met
+`ARTIEST_INFO=uit` gaat er niets naar Wikimedia.
 
 ## Bouwen in de container
 
