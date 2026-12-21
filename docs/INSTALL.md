@@ -41,6 +41,9 @@ project mee; de instellingen staan bovenin dat script.
 3. Staat je Apple Music-abonnement niet in Nederland, zet dan ook `APPLE_LAND` in dat bestand, of `uit` als je het niet
    gebruikt.
 4. Zet er een reverse proxy met HTTPS voor, zie hieronder.
+5. Voeg je eerste album toe via *Toevoegen*:
+
+<img src="schermen/telefoon.jpg" alt="Toevoegen op een telefoon, met scannen via de camera" width="260">
 
 De installatie zet geen firewall aan. Gebruik je er een, open dan poort 8080 alleen voor je eigen netwerk of proxy.
 

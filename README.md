@@ -5,6 +5,14 @@
 Metadata van je CD's, LP's en MP3-uitgaven, opgehaald van Discogs. Eén Rust-binary (axum + SQLite)
 met een ingebouwde, responsieve webfrontend. Geen muziekbestanden, alleen metadata en hoezen.
 
+![Startpagina met een uitgelichte plaat, in de kleur van de hoes](docs/schermen/start.jpg)
+
+| Hoezen | Ruggen |
+|---|---|
+| ![De collectie als hoezen](docs/schermen/hoezen.jpg) | ![De collectie als ruggen op een plank](docs/schermen/ruggen.jpg) |
+
+De albums, artiesten en hoezen op de schermafbeeldingen zijn verzonnen.
+
 ## Installeren
 
 Op de Proxmox-host, als root:
@@ -23,12 +31,21 @@ een wachtwoord. Voor zoeken en toevoegen is een gratis Discogs-token nodig.
 | [API](docs/API.md) | adressen en afspraken |
 | [Ontwerpkeuzes](docs/ONTWERP.md) | waarom de app zo in elkaar zit |
 
+## Toevoegen
+
+Scan de barcode met de camera van je telefoon, maak er een foto van, of zoek op catalogusnummer of naam. Titel, label,
+tracklist en hoes komen van Discogs. Live scannen werkt alleen via HTTPS.
+
+<img src="docs/schermen/telefoon.jpg" alt="Toevoegen op een telefoon, met scannen via de camera" width="260">
+
 ## Afspelen met Apple Music
 
 Platenkast zoekt bij elk album en elk nummer vanzelf de bijbehorende uitgave op Apple Music. Op de albumpagina speel je
 een nummer of het hele album af in de speler van Apple, die blijft staan terwijl je verder bladert. Die speler laat van
 elk nummer een fragment van anderhalve minuut horen. Het hele nummer luister je via *Open in Apple Music*, in de app of op
 de site van Apple.
+
+![Albumpagina met afspeelknoppen en je eigen notities](docs/schermen/album.jpg)
 
 In het menu staat onder *Apple Music* hoe ver het opzoeken is, en welke albums je zelf kunt nakijken. Het land stel je in
 met `APPLE_LAND`, zie [Instellingen](docs/CONFIGURATION.md).
@@ -38,6 +55,8 @@ met `APPLE_LAND`, zie [Instellingen](docs/CONFIGURATION.md).
 Klik op de naam van een artiest voor een pagina met al zijn albums in je collectie en, als die er is, een korte tekst uit
 Wikipedia (Nederlands, anders Engels). Platenkast zoekt die teksten op de achtergrond op via Wikidata. Wil je dat niet,
 zet dan `ARTIEST_INFO=uit`, zie [Instellingen](docs/CONFIGURATION.md).
+
+![Artiestpagina met een tekst uit Wikipedia en de albums in je collectie](docs/schermen/artiest.jpg)
 
 ## Export en import
 
