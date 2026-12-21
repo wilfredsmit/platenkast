@@ -221,9 +221,22 @@ const tracklist = (tracks, r) =>
       h('span', { class: 't' }, t.title, t.artist ? ' – ' + t.artist : null),
       h('span', { class: 'dur' }, t.duration),
       r && speelknop(t, r))));
+/* De naam van de artiest, met een link per artiest die Discogs kent. "Various" krijgt geen pagina. */
+const VARIOUS = 194;
+function artiestLinks(r) {
+  const out = [];
+  let rest = r.artist;
+  for (const a of (r.artiesten || []).filter((a) => a.id !== VARIOUS)) {
+    const i = rest.indexOf(a.naam);
+    if (i < 0) continue;
+    out.push(rest.slice(0, i), h('a', { href: '#/artiest/' + a.id }, a.naam));
+    rest = rest.slice(i + a.naam.length);
+  }
+  return [...out, rest];
+}
 const heading = (r) => [
   h('div', null,
-    h('p', { class: 'artist' }, r.artist),
+    h('p', { class: 'artist' }, artiestLinks(r)),
     h('h1', { class: r.title.length > 28 ? 'long' : null }, r.title)),
   h('p', null, h('strong', null, SHORT[r.medium] || r.medium), facts(r) ? ', ' + facts(r) : null)];
 
@@ -827,6 +840,23 @@ async function viewRelease(id) {
   }
 }
 
+async function viewArtiest(id) {
+  const here = location.hash;
+  try {
+    const a = await api('/artiesten/' + encodeURIComponent(id));
+    if (location.hash !== here) return;
+    app.replaceChildren(h('section', { class: 'page' },
+      h('div', { class: 'title' }, h('h1', null, a.naam)),
+      a.albums.length
+        ? [h('p', { class: 'muted' }, uitgaven(a.albums.length) + ' in je collectie'), h('div', { class: 'grid' }, a.albums.map(card))]
+        : h('p', null, 'Er staan geen albums meer van deze artiest in je collectie.'),
+      h('p', null, h('a', { href: 'https://www.discogs.com/artist/' + a.id, target: '_blank', rel: 'noopener' }, 'Bekijk op Discogs'))));
+  } catch (e) {
+    if (location.hash !== here) return;
+    app.replaceChildren(h('div', { class: 'page' }, h('p', null, e.message), h('a', { href: '#/collectie' }, 'Terug naar de collectie')));
+  }
+}
+
 /* ---------- barcode lezen ---------- */
 const FORMATS = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
 let zxingPromise;
@@ -1119,7 +1149,7 @@ function route() {
   if (gesloten) return;
   const path = location.hash.replace(/^#\/?/, '').split('?')[0];
   const [first, arg] = path.split('/');
-  const key = first === 'release' ? 'collectie' : first || 'home';
+  const key = first === 'release' || first === 'artiest' ? 'collectie' : first || 'home';
   document.querySelectorAll('nav a').forEach((a) => a.dataset.r === key ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   window.scrollTo(0, 0);
   if (first && first !== 'release') setBand(null);
@@ -1129,6 +1159,7 @@ function route() {
   else if (first === 'apple') viewApple();
   else if (first === 'beveiliging') viewBeveiliging();
   else if (first === 'release' && arg) viewRelease(arg);
+  else if (first === 'artiest' && arg) viewArtiest(arg);
   else viewHome();
 }
 addEventListener('hashchange', route);

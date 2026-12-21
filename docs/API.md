@@ -29,6 +29,7 @@ Swagger Editor.
 | `DELETE /api/v1/releases/{id}` | Verwijderen |
 | `POST /api/v1/releases/{id}/cover` | Hoes (opnieuw) ophalen |
 | `GET /api/v1/random` | Een willekeurig album |
+| `GET /api/v1/artiesten/{id}` | Een artiest, op zijn Discogs-nummer, met zijn albums in de collectie |
 | `GET /api/v1/discogs/search` | Zoeken op Discogs: `barcode`, `catno` of `q` |
 | `GET /api/v1/discogs/img` | Afbeelding van Discogs doorgeven: `url` |
 | `GET /api/v1/apple` | Voortgang van het opzoeken bij Apple Music, en de albums om na te kijken |

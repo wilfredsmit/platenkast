@@ -510,3 +510,23 @@ async fn artiesten_van_bestaande_albums_aanvullen() {
     assert_eq!(crate::artiest::stap(&s.state, false).await.err().unwrap().0, 502);
     assert_eq!(db::artiesten_volgende(&s.state.db.lock().unwrap(), false).unwrap(), Some((5, 5)));
 }
+
+#[tokio::test]
+async fn artiestpagina() {
+    let s = Server::ingelogd().await;
+    s.sql("INSERT INTO releases (id, discogs_id, title, year) VALUES (1, 1, 'Later', 1990), (2, 2, 'Eerder', 1980), (3, 3, 'Ander', 1985); \
+           INSERT INTO artiesten VALUES (11, 'Band'), (12, 'Gast'); \
+           INSERT INTO release_artiesten VALUES (1, 0, 11), (2, 0, 11), (2, 1, 12), (3, 0, 12);");
+    let v: Value = s.vraag(Method::GET, "/api/v1/artiesten/11", None).await.json().await.unwrap();
+    assert_eq!(v["naam"], "Band");
+    let titels: Vec<&str> = v["albums"].as_array().unwrap().iter().map(|a| a["title"].as_str().unwrap()).collect();
+    assert_eq!(titels, ["Eerder", "Later"], "het oudste eerst, zonder albums van anderen");
+    let album: Value = s.vraag(Method::GET, "/api/v1/releases/2", None).await.json().await.unwrap();
+    assert_eq!(album["artiesten"], serde_json::json!([{"id": 11, "naam": "Band"}, {"id": 12, "naam": "Gast"}]));
+
+    // Albums weg: de artiest blijft bestaan, zonder albums.
+    s.sql("DELETE FROM releases WHERE id IN (1, 2)");
+    let v: Value = s.vraag(Method::GET, "/api/v1/artiesten/11", None).await.json().await.unwrap();
+    assert_eq!(v["albums"], serde_json::json!([]));
+    assert_eq!(s.vraag(Method::GET, "/api/v1/artiesten/99", None).await.status(), 404);
+}

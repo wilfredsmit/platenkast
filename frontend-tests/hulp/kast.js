@@ -14,7 +14,7 @@ export const WACHTWOORD = 'mijn testwachtwoord';
 export { expect };
 
 const UITGAVEN = {
-  77: { title: 'Gescand Album', artists: [{ name: 'Testband (2)' }], formats: [{ name: 'CD' }], year: 1988,
+  77: { title: 'Gescand Album', artists: [{ id: 500, name: 'Testband (2)' }], formats: [{ name: 'CD' }], year: 1988,
     tracklist: [{ position: '1', title: 'Openingsnummer', duration: '3:00', type_: 'track' }] },
   // Wat van Discogs komt mag nooit als HTML op de pagina belanden.
   78: { title: '<img src=x onerror=alert(1)>', artists: [{ name: '<b>Vet</b>' }], formats: [{ name: 'Vinyl' }], tracklist: [] },

@@ -21,6 +21,24 @@ test('op naam zoeken en toevoegen', async ({ page }) => {
   await expect(page.getByText('In je kast (CD)')).toBeVisible();
 });
 
+test('van album naar artiest en terug', async ({ page }) => {
+  await page.goto('/#/toevoegen');
+  await page.getByRole('button', { name: 'Naam' }).click();
+  await page.locator('#term').fill('gescand');
+  await page.locator('#term').press('Enter');
+  await page.getByRole('button', { name: /toevoegen als CD/ }).click();
+  await page.getByRole('link', { name: 'Bekijk in collectie' }).click();
+  await page.locator('.artist').getByRole('link', { name: 'Testband' }).click();
+  await expect(page).toHaveURL(/#\/artiest\/500$/);
+  await expect(page.getByRole('heading', { name: 'Testband' })).toBeVisible();
+  await expect(page.getByText('1 uitgave in je collectie')).toBeVisible();
+  await page.getByRole('link', { name: /Gescand Album/ }).click();
+  await expect(page.getByRole('heading', { name: 'Gescand Album' })).toBeVisible();
+
+  await page.goto('/#/artiest/999');
+  await expect(page.getByText('Deze artiest staat niet in je collectie')).toBeVisible();
+});
+
 test('barcode uit een foto', async ({ page }) => {
   await page.goto('/#/toevoegen');
   await page.locator('input[type=file]').setInputFiles({ name: 'foto.png', mimeType: 'image/png', buffer: barcodeFoto() });

@@ -347,6 +347,24 @@ fn insert_tracks(c: &Connection, id: i64, tracks: &[Track]) -> rusqlite::Result<
     Ok(())
 }
 
+/// Een artiest met zijn albums in de collectie, het oudste eerst; `None` als de artiest onbekend is.
+pub fn artiest(c: &Connection, id: i64) -> rusqlite::Result<Option<(Artiest, Vec<Release>)>> {
+    let Some(a) = c
+        .query_row("SELECT discogs_id, naam FROM artiesten WHERE discogs_id = ?1", [id], |r| {
+            Ok(Artiest { id: r.get(0)?, naam: r.get(1)? })
+        })
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let mut st = c.prepare(&format!(
+        "SELECT {COLS} FROM releases WHERE id IN (SELECT release_id FROM release_artiesten WHERE artiest_id = ?1) \
+         ORDER BY year IS NULL, year, title COLLATE NOCASE, id"
+    ))?;
+    let albums = st.query_map([id], map)?.collect::<Result<Vec<_>, _>>()?;
+    Ok(Some((a, albums)))
+}
+
 /// Het volgende album met een Discogs-nummer waarvan de artiesten nog niet bekend zijn, het nieuwste eerst.
 pub fn artiesten_volgende(c: &Connection, willekeurig: bool) -> rusqlite::Result<Option<(i64, i64)>> {
     let volgorde = if willekeurig { "RANDOM()" } else { "id DESC" };

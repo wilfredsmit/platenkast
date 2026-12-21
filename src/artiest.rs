@@ -3,7 +3,9 @@
 //! Haalt zo'n album opnieuw op bij Discogs, met een pauze ertussen. Discogs staat 60 verzoeken per minuut toe; zo blijft er
 //! ruimte over voor je eigen zoekacties. De voortgang staat in de database, dus een herstart is geen probleem.
 
-use crate::{db, discogs, AppState, Res};
+use crate::{db, discogs, fout::Fout, AppError, AppState, Res};
+use axum::{extract::{Path, State}, Json};
+use serde::Serialize;
 use std::time::Duration;
 use tokio::time::sleep;
 
@@ -53,4 +55,23 @@ pub async fn bewaak(s: AppState) {
         };
         sleep(wacht).await;
     }
+}
+
+/* ---------- API ---------- */
+
+#[derive(Serialize, utoipa::ToSchema)]
+pub struct ArtiestPagina {
+    /// Het Discogs-nummer van de artiest.
+    pub id: i64,
+    pub naam: String,
+    /// Zijn albums in de collectie, het oudste eerst, zonder tracklist. Kan leeg zijn als ze zijn verwijderd.
+    pub albums: Vec<db::Release>,
+}
+
+/// Een artiest met zijn albums in de collectie.
+#[utoipa::path(get, path = "/api/v1/artiesten/{id}", tag = "collectie", params(("id" = i64, Path, description = "Discogs-nummer van de artiest")), responses((status = 200, body = ArtiestPagina, description = "Gelukt"), (status = 404, body = Fout, description = "Niet gevonden")))]
+pub async fn api_artiest(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Json<ArtiestPagina>> {
+    let (a, albums) =
+        db::artiest(&s.db.lock().unwrap(), id)?.ok_or_else(|| AppError::new(404, "Deze artiest staat niet in je collectie"))?;
+    Ok(Json(ArtiestPagina { id: a.id, naam: a.naam, albums }))
 }

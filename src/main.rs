@@ -352,6 +352,7 @@ fn api() -> (Router<AppState>, openapi::OpenApi) {
         .routes(routes!(api_get, api_patch, api_delete))
         .routes(routes!(api_cover))
         .routes(routes!(api_random))
+        .routes(routes!(artiest::api_artiest))
         .routes(routes!(api_search))
         .routes(routes!(api_img))
         .routes(routes!(apple::apple_overzicht))
