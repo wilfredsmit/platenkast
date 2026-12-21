@@ -9,6 +9,7 @@ Alle instellingen staan in `/etc/platenkast.env`. De installatie maakt dat besta
 |---|---|---|
 | `DISCOGS_TOKEN` | leeg | nodig om te zoeken, toe te voegen en hoezen op te halen; de rest werkt ook zonder |
 | `APPLE_LAND` | `nl` | landcode van je Apple Music-abonnement, zoals `nl` of `se`; `uit` schakelt het opzoeken uit. Wat al is opgezocht verandert niet mee |
+| `ARTIEST_INFO` | `aan` | `uit`: geen tekst over artiesten uit Wikipedia ophalen. Wat al is opgehaald blijft staan |
 | `BIND` | `0.0.0.0:8080` | luisteradres en poort |
 | `APP_NAME` | `Platenkast` | naam bovenaan de pagina en in het tabblad |
 | `RUST_LOG` | `info` | logniveau: `error`, `warn`, `info` of `debug` |
@@ -17,6 +18,11 @@ Alle instellingen staan in `/etc/platenkast.env`. De installatie maakt dat besta
 | `BACKUP_DIR` | `DATA_DIR/backups` | map voor de automatische back-ups en databasekopieën |
 | `DISCOGS_API_URL` | `https://api.discogs.com` | alleen voor tests |
 | `APPLE_API_URL` | `https://itunes.apple.com` | alleen voor tests |
+| `WIKIDATA_API_URL` | `https://www.wikidata.org` | alleen voor tests |
+| `WIKIPEDIA_API_URL` | `https://{taal}.wikipedia.org` | alleen voor tests |
+
+Voor de tekst over artiesten stuurt Platenkast de Discogs-nummers van je artiesten naar Wikidata en de titels van hun
+artikelen naar Wikipedia, vanaf het IP-adres van je server. Verder gaat er niets uit je collectie mee.
 
 Start je het programma zelf, zonder service, dan is `DATA_DIR` standaard `./data`.
 

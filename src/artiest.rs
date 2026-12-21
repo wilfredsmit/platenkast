@@ -1,9 +1,11 @@
-//! Vult op de achtergrond aan welke artiesten op een album staan: voor albums van vóór 0.13.0 en uit oude exports.
+//! Artiesten: hun pagina, en twee klussen op de achtergrond.
 //!
-//! Haalt zo'n album opnieuw op bij Discogs, met een pauze ertussen. Discogs staat 60 verzoeken per minuut toe; zo blijft er
-//! ruimte over voor je eigen zoekacties. De voortgang staat in de database, dus een herstart is geen probleem.
+//! Eerst vult de taak aan welke artiesten op een album staan, voor albums van vóór 0.13.0 en uit oude exports: zo'n album
+//! wordt opnieuw opgehaald bij Discogs. Daarna zoekt hij per artiest het artikel op Wikipedia op, en na 90 dagen opnieuw.
+//! Tussen twee stappen zit een pauze. Discogs staat 60 verzoeken per minuut toe; zo blijft er ruimte over voor je eigen
+//! zoekacties. De voortgang staat in de database, dus een herstart is geen probleem.
 
-use crate::{db, discogs, fout::Fout, AppError, AppState, Res};
+use crate::{db, discogs, fout::Fout, wiki::Wikipedia, AppError, AppState, Res};
 use axum::{extract::{Path, State}, Json};
 use serde::Serialize;
 use std::time::Duration;
@@ -16,8 +18,23 @@ const RUST: Duration = Duration::from_secs(5 * 60);
 const STRAF: Duration = Duration::from_secs(60);
 const STRAF_MAX: Duration = Duration::from_secs(30 * 60);
 
-/// Vult één album aan; `false` als er niets te doen is.
+/// Doet één stuk werk: een album aanvullen of een artiest opzoeken. `false` als er niets te doen is.
 pub async fn stap(s: &AppState, willekeurig: bool) -> Res<bool> {
+    if s.discogs.heeft_token() && aanvullen(s, willekeurig).await? {
+        return Ok(true);
+    }
+    if !s.wiki.aan() {
+        return Ok(false);
+    }
+    let volgende = db::wiki_volgende(&s.db.lock().unwrap(), willekeurig)?;
+    let Some(id) = volgende else { return Ok(false) };
+    let w = s.wiki.zoek(id).await?;
+    db::wiki_bewaar(&s.db.lock().unwrap(), id, w.as_ref())?;
+    Ok(true)
+}
+
+/// Vult één album aan met zijn artiesten; `false` als er geen album meer is om aan te vullen.
+async fn aanvullen(s: &AppState, willekeurig: bool) -> Res<bool> {
     let volgende = db::artiesten_volgende(&s.db.lock().unwrap(), willekeurig)?;
     let Some((id, discogs_id)) = volgende else { return Ok(false) };
     let artiesten = match s.discogs.release(discogs_id).await {
@@ -33,6 +50,11 @@ pub async fn stap(s: &AppState, willekeurig: bool) -> Res<bool> {
 pub async fn bewaak(s: AppState) {
     if !s.discogs.heeft_token() {
         tracing::info!("zonder Discogs-token worden de artiesten van bestaande albums niet aangevuld");
+    }
+    if !s.wiki.aan() {
+        tracing::info!("artiestinformatie van Wikipedia staat uit");
+    }
+    if !s.discogs.heeft_token() && !s.wiki.aan() {
         return;
     }
     let mut straf = STRAF;
@@ -47,13 +69,17 @@ pub async fn bewaak(s: AppState) {
                 if meer { TUSSENPOOS } else { RUST }
             }
             Err(e) => {
-                tracing::warn!("artiesten aanvullen onderbroken, over {} minuten verder: {}", straf.as_secs() / 60, e.1);
+                tracing::warn!("artiesten bijwerken onderbroken, over {} minuten verder: {}", straf.as_secs() / 60, e.1);
                 let w = straf;
                 straf = (straf * 2).min(STRAF_MAX);
                 w
             }
         };
-        sleep(wacht).await;
+        if wacht == RUST {
+            tokio::select! { _ = sleep(wacht) => {}, _ = s.wiki.gewekt() => {} }
+        } else {
+            sleep(wacht).await;
+        }
     }
 }
 
@@ -64,6 +90,8 @@ pub struct ArtiestPagina {
     /// Het Discogs-nummer van de artiest.
     pub id: i64,
     pub naam: String,
+    /// Het begin van het artikel op Wikipedia; `null` als er geen is, of als het nog niet is opgezocht.
+    pub wikipedia: Option<Wikipedia>,
     /// Zijn albums in de collectie, het oudste eerst, zonder tracklist. Kan leeg zijn als ze zijn verwijderd.
     pub albums: Vec<db::Release>,
 }
@@ -71,7 +99,7 @@ pub struct ArtiestPagina {
 /// Een artiest met zijn albums in de collectie.
 #[utoipa::path(get, path = "/api/v1/artiesten/{id}", tag = "collectie", params(("id" = i64, Path, description = "Discogs-nummer van de artiest")), responses((status = 200, body = ArtiestPagina, description = "Gelukt"), (status = 404, body = Fout, description = "Niet gevonden")))]
 pub async fn api_artiest(State(s): State<AppState>, Path(id): Path<i64>) -> Res<Json<ArtiestPagina>> {
-    let (a, albums) =
+    let (a, wikipedia, albums) =
         db::artiest(&s.db.lock().unwrap(), id)?.ok_or_else(|| AppError::new(404, "Deze artiest staat niet in je collectie"))?;
-    Ok(Json(ArtiestPagina { id: a.id, naam: a.naam, albums }))
+    Ok(Json(ArtiestPagina { id: a.id, naam: a.naam, wikipedia, albums }))
 }

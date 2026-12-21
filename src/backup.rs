@@ -438,9 +438,11 @@ pub async fn api_apply(
     Json(req): Json<ApplyReq>,
 ) -> Res<Json<Outcome>> {
     let file = take(&s.pending, &id, PENDING_TTL)?;
+    let wiki = s.wiki.clone();
     let out =
         tokio::task::spawn_blocking(move || apply(&s.db, &s.covers, file.path(), req.overschrijven)).await??;
     tracing::info!("import klaar: {out:?}");
+    wiki.wek();
     Ok(Json(out))
 }
 

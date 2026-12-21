@@ -1,4 +1,4 @@
-use crate::{apple, migratie, zoek};
+use crate::{apple, migratie, wiki::Wikipedia, zoek};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -25,6 +25,9 @@ pub struct AppleNummer {
     #[serde(skip_deserializing)]
     pub url: String,
 }
+
+/// Het Discogs-nummer van "Various", bij verzamelalbums.
+pub const VARIOUS: i64 = 194;
 
 /// Een artiest van Discogs, op zijn Discogs-nummer.
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq, utoipa::ToSchema)]
@@ -347,11 +350,17 @@ fn insert_tracks(c: &Connection, id: i64, tracks: &[Track]) -> rusqlite::Result<
     Ok(())
 }
 
-/// Een artiest met zijn albums in de collectie, het oudste eerst; `None` als de artiest onbekend is.
-pub fn artiest(c: &Connection, id: i64) -> rusqlite::Result<Option<(Artiest, Vec<Release>)>> {
-    let Some(a) = c
-        .query_row("SELECT discogs_id, naam FROM artiesten WHERE discogs_id = ?1", [id], |r| {
-            Ok(Artiest { id: r.get(0)?, naam: r.get(1)? })
+/// Artiest, artikel op Wikipedia en albums.
+pub type ArtiestMetAlbums = (Artiest, Option<Wikipedia>, Vec<Release>);
+
+/// Een artiest met zijn artikel op Wikipedia en zijn albums in de collectie, het oudste eerst; `None` als de artiest
+/// onbekend is.
+pub fn artiest(c: &Connection, id: i64) -> rusqlite::Result<Option<ArtiestMetAlbums>> {
+    let Some((a, w)) = c
+        .query_row("SELECT discogs_id, naam, wiki_taal, wiki_titel, wiki_tekst FROM artiesten WHERE discogs_id = ?1", [id], |r| {
+            let (taal, titel, tekst): (String, String, String) = (r.get(2)?, r.get(3)?, r.get(4)?);
+            let w = (!taal.is_empty()).then(|| Wikipedia::nieuw(taal, titel, tekst));
+            Ok((Artiest { id: r.get(0)?, naam: r.get(1)? }, w))
         })
         .optional()?
     else {
@@ -362,7 +371,32 @@ pub fn artiest(c: &Connection, id: i64) -> rusqlite::Result<Option<(Artiest, Vec
          ORDER BY year IS NULL, year, title COLLATE NOCASE, id"
     ))?;
     let albums = st.query_map([id], map)?.collect::<Result<Vec<_>, _>>()?;
-    Ok(Some((a, albums)))
+    Ok(Some((a, w, albums)))
+}
+
+/// De volgende artiest om op te zoeken bij Wikipedia: nooit gezocht, of langer dan 90 dagen geleden. Alleen artiesten met
+/// albums in de collectie, en nooit "Various".
+pub fn wiki_volgende(c: &Connection, willekeurig: bool) -> rusqlite::Result<Option<i64>> {
+    let volgorde = if willekeurig { "RANDOM()" } else { "wiki_gezocht IS NOT NULL, wiki_gezocht, discogs_id" };
+    c.query_row(
+        &format!(
+            "SELECT discogs_id FROM artiesten WHERE discogs_id <> {VARIOUS} \
+             AND (wiki_gezocht IS NULL OR wiki_gezocht < datetime('now', '-90 days')) \
+             AND EXISTS (SELECT 1 FROM release_artiesten WHERE artiest_id = discogs_id) ORDER BY {volgorde} LIMIT 1"
+        ),
+        [],
+        |r| r.get(0),
+    )
+    .optional()
+}
+
+/// Bewaart wat er op Wikipedia is gevonden; `None`: geen artikel.
+pub fn wiki_bewaar(c: &Connection, id: i64, w: Option<&Wikipedia>) -> rusqlite::Result<usize> {
+    let (taal, titel, tekst) = w.map_or(("", "", ""), |w| (w.taal.as_str(), w.titel.as_str(), w.tekst.as_str()));
+    c.execute(
+        "UPDATE artiesten SET wiki_gezocht = datetime('now'), wiki_taal = ?2, wiki_titel = ?3, wiki_tekst = ?4 WHERE discogs_id = ?1",
+        params![id, taal, titel, tekst],
+    )
 }
 
 /// Het volgende album met een Discogs-nummer waarvan de artiesten nog niet bekend zijn, het nieuwste eerst.

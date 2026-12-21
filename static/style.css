@@ -128,6 +128,7 @@ textarea{min-height:7rem;display:block}
 .uitgelicht{align-self:flex-start;padding:3px 14px;border-radius:99px;background:var(--band-fg);color:var(--band);font-weight:700}
 .artist{font-size:1.3rem;font-weight:500;margin-bottom:8px}
 .artist a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+.wiki{max-width:65ch;margin-bottom:32px}.wiki p+p{margin-top:8px}
 @media (max-width:759px){.info{flex-basis:100%;gap:16px}.artist{font-size:1.1rem}.band{padding-bottom:32px}.featured .tracks{display:none}}
 
 .cover{display:block;width:100%;aspect-ratio:1;object-fit:cover}

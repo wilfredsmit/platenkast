@@ -11,6 +11,7 @@ mod login;
 mod migratie;
 mod nacht;
 mod opdracht;
+mod wiki;
 mod zoek;
 #[cfg(test)]
 mod api_tests;
@@ -44,6 +45,7 @@ struct AppState {
     db: Arc<Mutex<Connection>>,
     discogs: Arc<discogs::Discogs>,
     apple: Arc<apple::Apple>,
+    wiki: Arc<wiki::Wiki>,
     covers: PathBuf,
     tmp: PathBuf,
     pending: backup::Pending,
@@ -188,7 +190,10 @@ async fn api_add(State(s): State<AppState>, Json(req): Json<AddReq>) -> Res<(Sta
         db::insert(&mut conn, &new).and_then(|id| db::get(&conn, id))
     };
     match saved {
-        Ok(Some(release)) => Ok((StatusCode::CREATED, Json(Added { release, hoes_mislukt }))),
+        Ok(Some(release)) => {
+            s.wiki.wek();
+            Ok((StatusCode::CREATED, Json(Added { release, hoes_mislukt })))
+        }
         other => {
             if let Some(name) = &new.cover {
                 let _ = tokio::fs::remove_file(s.covers.join(name)).await;
@@ -409,6 +414,7 @@ async fn start() -> Result<(), String> {
         db: Arc::new(Mutex::new(conn)),
         discogs: Arc::new(discogs::Discogs::new(token)),
         apple: Arc::new(apple::Apple::uit_omgeving()),
+        wiki: Arc::new(wiki::Wiki::uit_omgeving()),
         covers,
         tmp,
         pending: Default::default(),

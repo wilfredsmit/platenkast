@@ -35,9 +35,23 @@ function apple(u) {
   return { resultCount: results.length, results };
 }
 
+/* Wikidata en Wikipedia: alleen Testband (Discogs-artiest 500) heeft een artikel. Wat van Wikipedia komt is ook geen HTML. */
+function wiki(u) {
+  const zoek = u.searchParams;
+  if (zoek.get('list') === 'search') return { query: { search: zoek.get('srsearch') === 'haswbstatement:P1953=500' ? [{ title: 'Q500' }] : [] } };
+  if (zoek.get('action') === 'wbgetentities') return { entities: { [zoek.get('ids')]: { sitelinks: zoek.get('ids') === 'Q500' ? { nlwiki: { title: 'Testband (band)' } } : {} } } };
+  if (decodeURIComponent(u.pathname) === '/nl/api/rest_v1/page/summary/Testband (band)') {
+    return { type: 'standard', wikibase_item: 'Q500', extract: 'Testband is een <b>nagemaakte</b> band.' };
+  }
+}
+
 function discogs() {
   return createServer((req, res) => {
     const u = new URL(req.url, 'http://x'), id = u.pathname.match(/^\/releases\/(\d+)$/)?.[1];
+    if (u.pathname === '/w/api.php' || u.pathname.includes('/api/rest_v1/')) {
+      const w = wiki(u);
+      return res.writeHead(w ? 200 : 404, { 'content-type': 'application/json' }).end(JSON.stringify(w ?? {}));
+    }
     const treffer = (n) => ({ id: n, title: `${UITGAVEN[n].artists[0].name} - ${UITGAVEN[n].title}`, year: '1988', thumb: '', format: ['CD', 'Album'], label: ['Testlabel'], country: 'NL', catno: 'TL 1' });
     const zoek = u.searchParams;
     const results = zoek.get('barcode') === BARCODE || zoek.get('q') === 'gescand' ? [treffer(77)] : zoek.get('q') === 'html' ? [treffer(78)] : [];
@@ -59,7 +73,8 @@ class Kast {
   constructor(map, poort, discogsPoort) {
     Object.assign(this, { map, url: `http://127.0.0.1:${poort}`, discogsPoort, cookie: '', uitvoer: '' });
     this.env = { PATH: process.env.PATH, DATA_DIR: map, BIND: `127.0.0.1:${poort}`, DISCOGS_TOKEN: 'test', BACKUP_KEEP: '0',
-      DISCOGS_API_URL: `http://127.0.0.1:${discogsPoort}`, APPLE_API_URL: `http://127.0.0.1:${discogsPoort}` };
+      DISCOGS_API_URL: `http://127.0.0.1:${discogsPoort}`, APPLE_API_URL: `http://127.0.0.1:${discogsPoort}`,
+      WIKIDATA_API_URL: `http://127.0.0.1:${discogsPoort}`, WIKIPEDIA_API_URL: `http://127.0.0.1:${discogsPoort}/{taal}` };
   }
   async start() {
     this.proces = spawn(PROGRAMMA, { env: this.env });

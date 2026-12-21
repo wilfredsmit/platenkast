@@ -32,6 +32,13 @@ test('van album naar artiest en terug', async ({ page }) => {
   await expect(page).toHaveURL(/#\/artiest\/500$/);
   await expect(page.getByRole('heading', { name: 'Testband' })).toBeVisible();
   await expect(page.getByText('1 uitgave in je collectie')).toBeVisible();
+  // De tekst wordt op de achtergrond opgehaald, kort na het toevoegen.
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByText('Testband is een <b>nagemaakte</b> band.')).toBeVisible({ timeout: 500 });
+  }).toPass({ timeout: 15_000 });
+  await expect(page.getByRole('link', { name: 'Wikipedia' })).toHaveAttribute('href', 'https://nl.wikipedia.org/wiki/Testband_(band)');
+  await expect(page.locator('.wiki b')).toHaveCount(0);
   await page.getByRole('link', { name: /Gescand Album/ }).click();
   await expect(page.getByRole('heading', { name: 'Gescand Album' })).toBeVisible();
 

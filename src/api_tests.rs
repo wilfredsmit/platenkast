@@ -1,6 +1,6 @@
 //! Tests van de API over echte HTTP-verbindingen.
 
-use crate::{apple::Apple, db, discogs::Discogs, nacht::Nacht, router, AppState};
+use crate::{apple::Apple, db, discogs::Discogs, nacht::Nacht, router, wiki::Wiki, AppState};
 use reqwest::{Method, Response};
 use serde_json::Value;
 use std::{sync::{Arc, Mutex}, time::Duration};
@@ -18,15 +18,16 @@ impl Server {
         Self::met_apple(Apple::nieuw(None, String::new(), Duration::ZERO)).await
     }
     async fn met_apple(apple: Apple) -> Self {
-        Self::met(apple, Discogs::new(None)).await
+        Self::met(apple, Discogs::new(None), Wiki::nieuw(false, String::new(), String::new())).await
     }
-    async fn met(apple: Apple, discogs: Discogs) -> Self {
+    async fn met(apple: Apple, discogs: Discogs, wiki: Wiki) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let conn = db::init(&dir.path().join("test.db"), &dir.path().join("backups")).unwrap();
         let state = AppState {
             db: Arc::new(Mutex::new(conn)),
             discogs: Arc::new(discogs),
             apple: Arc::new(apple),
+            wiki: Arc::new(wiki),
             covers: dir.path().to_path_buf(),
             tmp: dir.path().to_path_buf(),
             pending: Default::default(),
@@ -489,7 +490,8 @@ async fn nep_discogs() -> (String, Arc<Mutex<Vec<String>>>) {
 #[tokio::test]
 async fn artiesten_van_bestaande_albums_aanvullen() {
     let (basis, gezien) = nep_discogs().await;
-    let s = Server::met(Apple::nieuw(None, String::new(), Duration::ZERO), Discogs::met_basis(Some("token".into()), basis)).await;
+    let s = Server::met(Apple::nieuw(None, String::new(), Duration::ZERO), Discogs::met_basis(Some("token".into()), basis),
+        Wiki::nieuw(false, String::new(), String::new())).await;
     s.sql("INSERT INTO releases (id, discogs_id, title) VALUES (1, 1, 'Een'), (2, 2, 'Twee'), (3, 3, 'Drie'), (4, NULL, 'Zelf');");
     let artiesten = |id| db::get(&s.state.db.lock().unwrap(), id).unwrap().unwrap().artiesten;
 
@@ -515,7 +517,7 @@ async fn artiesten_van_bestaande_albums_aanvullen() {
 async fn artiestpagina() {
     let s = Server::ingelogd().await;
     s.sql("INSERT INTO releases (id, discogs_id, title, year) VALUES (1, 1, 'Later', 1990), (2, 2, 'Eerder', 1980), (3, 3, 'Ander', 1985); \
-           INSERT INTO artiesten VALUES (11, 'Band'), (12, 'Gast'); \
+           INSERT INTO artiesten (discogs_id, naam) VALUES (11, 'Band'), (12, 'Gast'); \
            INSERT INTO release_artiesten VALUES (1, 0, 11), (2, 0, 11), (2, 1, 12), (3, 0, 12);");
     let v: Value = s.vraag(Method::GET, "/api/v1/artiesten/11", None).await.json().await.unwrap();
     assert_eq!(v["naam"], "Band");
@@ -529,4 +531,84 @@ async fn artiestpagina() {
     let v: Value = s.vraag(Method::GET, "/api/v1/artiesten/11", None).await.json().await.unwrap();
     assert_eq!(v["albums"], serde_json::json!([]));
     assert_eq!(s.vraag(Method::GET, "/api/v1/artiesten/99", None).await.status(), 404);
+}
+
+/// Wikidata en Wikipedia. Artiest 11 heeft een Nederlands artikel, 12 alleen een Engels, 13 een Nederlandse
+/// doorverwijspagina en een Engels artikel, 14 staat niet in Wikidata en 15 geeft een storing.
+async fn nep_wiki() -> String {
+    use axum::{extract::RawQuery, http::{StatusCode, Uri}, response::IntoResponse, Router};
+    let app = Router::new().fallback(|uri: Uri, RawQuery(q): RawQuery| async move {
+        let q = q.unwrap_or_default();
+        let json = |v: Value| axum::Json(v).into_response();
+        let pad = uri.path().to_string();
+        if pad == "/w/api.php" && q.contains("list=search") {
+            let item = ["11", "12", "13", "15"].into_iter().find(|n| q.ends_with(&format!("P1953%3D{n}&srlimit=1&srprop=&format=json")));
+            return match item {
+                Some("15") => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+                Some(n) => json(serde_json::json!({"query": {"search": [{"title": format!("Q{n}")}]}})),
+                None => json(serde_json::json!({"query": {"search": []}})),
+            };
+        }
+        if pad == "/w/api.php" {
+            let link = |t: &str| serde_json::json!({"title": t});
+            let sites = match q.split("ids=").nth(1).and_then(|r| r.split('&').next()) {
+                Some("Q11") => serde_json::json!({"nlwiki": link("Band (groep)"), "enwiki": link("Band (group)")}),
+                Some("Q12") => serde_json::json!({"enwiki": link("Gast")}),
+                Some("Q13") => serde_json::json!({"nlwiki": link("Derde"), "enwiki": link("Third")}),
+                _ => serde_json::json!({}),
+            };
+            let item = q.split("ids=").nth(1).unwrap_or("").split('&').next().unwrap_or("").to_string();
+            return json(serde_json::json!({"entities": {item: {"sitelinks": sites}}}));
+        }
+        let artikel = |item: &str, soort: &str, tekst: &str| json(serde_json::json!({"type": soort, "wikibase_item": item, "extract": tekst}));
+        match pad.as_str() {
+            "/nl/api/rest_v1/page/summary/Band%20(groep)" => artikel("Q11", "standard", "Band is een <b>groep</b>."),
+            "/en/api/rest_v1/page/summary/Gast" => artikel("Q12", "standard", "Gast is a singer."),
+            "/nl/api/rest_v1/page/summary/Derde" => artikel("Q13", "disambiguation", "Derde kan verwijzen naar:"),
+            "/en/api/rest_v1/page/summary/Third" => artikel("Q13", "standard", "Third is a band."),
+            _ => StatusCode::NOT_FOUND.into_response(),
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let basis = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    basis
+}
+
+#[tokio::test]
+async fn artiesten_op_wikipedia() {
+    let basis = nep_wiki().await;
+    let wiki = Wiki::nieuw(true, basis.clone(), format!("{basis}/{{taal}}"));
+    let mut s = Server::met(Apple::nieuw(None, String::new(), Duration::ZERO), Discogs::new(None), wiki).await;
+    s.cookie = cookie(&s.vraag(Method::POST, "/api/v1/wachtwoord", Some(WACHTWOORD)).await);
+    s.sql("INSERT INTO releases (id, discogs_id, title) VALUES (1, 1, 'Een'); \
+           INSERT INTO artiesten (discogs_id, naam) VALUES (11, 'Band'), (12, 'Gast'), (13, 'Derde'), (14, 'Onbekend'), (194, 'Various'), (16, 'Zonder albums'); \
+           INSERT INTO release_artiesten VALUES (1, 0, 11), (1, 1, 12), (1, 2, 13), (1, 3, 14), (1, 4, 194);");
+    let s = &s;
+    let pagina = |id: i64| async move {
+        s.vraag(Method::GET, &format!("/api/v1/artiesten/{id}"), None).await.json::<Value>().await.unwrap()["wikipedia"].clone()
+    };
+    assert!(pagina(11).await.is_null(), "nog niet opgezocht");
+    while crate::artiest::stap(&s.state, false).await.unwrap_or_else(|e| panic!("{}", e.1)) {}
+
+    let w = pagina(11).await;
+    assert_eq!((&w["taal"], &w["titel"], &w["tekst"]), (&"nl".into(), &"Band (groep)".into(), &"Band is een <b>groep</b>.".into()));
+    assert_eq!(w["url"], "https://nl.wikipedia.org/wiki/Band_(groep)", "naar de echte Wikipedia, niet naar het testadres");
+    assert_eq!(pagina(12).await["taal"], "en", "geen Nederlands artikel: dan het Engelse");
+    assert_eq!(pagina(13).await["tekst"], "Third is a band.", "nooit een doorverwijspagina");
+    assert!(pagina(14).await.is_null());
+    let gezocht = |id: i64| -> bool {
+        s.state.db.lock().unwrap().query_row("SELECT wiki_gezocht IS NOT NULL FROM artiesten WHERE discogs_id = ?1", [id], |r| r.get(0)).unwrap()
+    };
+    assert!(gezocht(14), "geen artikel wordt ook onthouden");
+    assert!(!gezocht(194) && !gezocht(16), "Various en artiesten zonder albums niet");
+
+    // Een storing telt nooit als "geen artikel".
+    s.sql("INSERT INTO artiesten (discogs_id, naam) VALUES (15, 'Storing'); INSERT INTO release_artiesten VALUES (1, 5, 15);");
+    assert_eq!(crate::artiest::stap(&s.state, false).await.err().unwrap().0, 502);
+    assert!(!gezocht(15));
+
+    // Na 90 dagen opnieuw.
+    s.sql("DELETE FROM release_artiesten WHERE artiest_id = 15; UPDATE artiesten SET wiki_gezocht = datetime('now', '-91 days') WHERE discogs_id = 12;");
+    assert_eq!(db::wiki_volgende(&s.state.db.lock().unwrap(), false).unwrap(), Some(12));
 }

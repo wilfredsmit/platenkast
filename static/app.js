@@ -845,12 +845,18 @@ async function viewArtiest(id) {
   try {
     const a = await api('/artiesten/' + encodeURIComponent(id));
     if (location.hash !== here) return;
+    const w = a.wikipedia;
+    const extern = (href, tekst) => h('a', { href, target: '_blank', rel: 'noopener' }, tekst);
     app.replaceChildren(h('section', { class: 'page' },
       h('div', { class: 'title' }, h('h1', null, a.naam)),
+      w && h('div', { class: 'wiki' },
+        h('p', { lang: w.taal }, w.tekst),
+        h('p', { class: 'muted' }, 'Uit ', extern(w.url, w.taal === 'nl' ? 'Wikipedia' : 'de Engelstalige Wikipedia'),
+          ', onder de licentie ', extern('https://creativecommons.org/licenses/by-sa/4.0/deed.nl', 'CC BY-SA 4.0'), '.')),
       a.albums.length
         ? [h('p', { class: 'muted' }, uitgaven(a.albums.length) + ' in je collectie'), h('div', { class: 'grid' }, a.albums.map(card))]
         : h('p', null, 'Er staan geen albums meer van deze artiest in je collectie.'),
-      h('p', null, h('a', { href: 'https://www.discogs.com/artist/' + a.id, target: '_blank', rel: 'noopener' }, 'Bekijk op Discogs'))));
+      h('p', null, extern('https://www.discogs.com/artist/' + a.id, 'Bekijk op Discogs'))));
   } catch (e) {
     if (location.hash !== here) return;
     app.replaceChildren(h('div', { class: 'page' }, h('p', null, e.message), h('a', { href: '#/collectie' }, 'Terug naar de collectie')));
