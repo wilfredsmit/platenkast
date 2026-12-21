@@ -26,8 +26,9 @@ een wachtwoord. Voor zoeken en toevoegen is een gratis Discogs-token nodig.
 ## Afspelen met Apple Music
 
 Platenkast zoekt bij elk album en elk nummer vanzelf de bijbehorende uitgave op Apple Music. Op de albumpagina speel je
-een nummer of het hele album af in de speler van Apple, die blijft staan terwijl je verder bladert. Hele nummers vragen om
-een abonnement en een https-adres: log één keer per browser in, in de speler zelf. Anders hoor je een fragment.
+een nummer of het hele album af in de speler van Apple, die blijft staan terwijl je verder bladert. Die speler laat van
+elk nummer een fragment van anderhalve minuut horen. Het hele nummer luister je via *Open in Apple Music*, in de app of op
+de site van Apple.
 
 In het menu staat onder *Apple Music* hoe ver het opzoeken is, en welke albums je zelf kunt nakijken. Het land stel je in
 met `APPLE_LAND`, zie [Instellingen](docs/CONFIGURATION.md).

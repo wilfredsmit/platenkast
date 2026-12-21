@@ -265,8 +265,7 @@ function speel(id, url, titel) {
   const el = document.getElementById('speler');
   el.replaceChildren(h('div', { class: 'balk' },
     h('a', { href: url, target: '_blank', rel: 'noopener' }, 'Open in Apple Music'),
-    h('button', { class: 'btn small ghost', type: 'button', onclick: sluitSpeler }, 'Sluiten')),
-  window.isSecureContext ? '' : h('p', null, 'Hele nummers spelen alleen via je https-adres. Hier hoor je hooguit een fragment.'), kader);
+    h('button', { class: 'btn small ghost', type: 'button', onclick: sluitSpeler }, 'Sluiten')), kader);
   el.hidden = false;
   document.body.classList.add('speelt');
   speelt = id;

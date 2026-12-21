@@ -46,7 +46,7 @@ De installatie zet geen firewall aan. Gebruik je er een, open dan poort 8080 all
 
 ## Reverse proxy en HTTPS
 
-Voor live scannen met de camera en voor hele nummers van Apple Music is HTTPS nodig; een foto van een barcode werkt ook zonder. Voor nginx:
+Voor live scannen met de camera is HTTPS nodig; een foto van een barcode werkt ook zonder. Voor nginx:
 
     location / {
         proxy_pass http://<ip-adres>:8080;

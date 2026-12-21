@@ -72,9 +72,10 @@ Een barcode is geen bewijs: Apple geeft onder dezelfde barcode soms meerdere uit
 speelduur per nummer. Bij twijfel is het een voorstel dat je zelf bevestigt. Ontbrekende nummers worden daarna los gezocht,
 behalve bij livealbums, omdat je dan vaak de studioversie zou krijgen.
 
-Het afspelen doet de speler van Apple in een kader. Een eigen speler (MusicKit) vraagt een betaald ontwikkelaarsaccount en
-een geheime sleutel op de server. De opgeslagen ID's zijn daar later ook voor te gebruiken. Links worden niet bewaard
-maar uit land en ID gemaakt, zodat een importbestand nooit een vreemde link kan binnenbrengen.
+Het afspelen doet de speler van Apple in een kader. Die speelt alleen fragmenten van anderhalve minuut; voor het hele
+nummer is er de link naar Apple Music. Een eigen speler (MusicKit) kan wel hele nummers afspelen, maar vraagt een betaald
+ontwikkelaarsaccount en een geheime sleutel op de server. De opgeslagen ID's zijn daar later ook voor te gebruiken.
+Links worden niet bewaard maar uit land en ID gemaakt, zodat een importbestand nooit een vreemde link kan binnenbrengen.
 
 ## Artiesten: Wikipedia in plaats van Last.fm
 

@@ -159,7 +159,6 @@ button.speel:not([aria-pressed=true]):hover{background:var(--soft)}
 #speler{position:fixed;z-index:30;right:16px;bottom:16px;width:min(480px,calc(100vw - 32px));padding:8px;border-radius:14px;background:var(--bg);
   box-shadow:0 0 0 1px var(--ring),0 16px 40px -12px rgba(0,0,0,.45)}
 #speler .balk{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 0 8px 8px}
-#speler p{padding:0 8px 8px}
 #speler iframe{display:block;width:100%;height:175px;border:0;border-radius:10px;color-scheme:normal}
 #speler iframe.album{height:min(450px,55vh)}
 .speelt .foot{padding-bottom:280px} /* zo is ook de onderkant van de pagina te bereiken */
